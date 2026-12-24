@@ -40,7 +40,7 @@ La suma total supera el límite de un entero de 32 bits. Utilizar BIGINT (y agre
 
 | Campo original | Campo destino | Tipo | Regla basada en evidencia |
 |---|---|---|---|
-| DIA_TRANSPORTE | dia_transporte | DATE | Fecha ISO válida; no vacía. |
+| DIA_TRANSPORTE | fecha_transporte | DATE | Fecha de negocio que informa el origen; ISO válida, no vacía. |
 | NOMBRE_EMPRESA | nombre_empresa | TEXT | Normalizar Unicode NFC, espacios (incl. no separables) y mayúsculas. Mantener valor original en RAW. |
 | LINEA | linea | TEXT | Conservar códigos alfanuméricos y ceros; normalizar espacios. |
 | AMBA | amba | BOOLEAN | SI/NO. |
@@ -52,6 +52,13 @@ La suma total supera el límite de un entero de 32 bits. Utilizar BIGINT (y agre
 | DATO_PRELIMINAR | dato_preliminar | BOOLEAN | SI/NO; conservarlo para reconocer revisiones y advertir al usuario. |
 
 Los campos jurisdicción, provincia y municipio tienen 2.492 blancos cada uno, exclusivamente de SUBTE. No imputarlos ni confundirlos con SD, SN o JN. La normalización de espacios modifica 23.665 nombres de empresa y 1.528 líneas, sin generar duplicados bajo la clave candidata completa.
+
+### Fechas y trazabilidad de proceso
+
+- `fecha_transporte` (DATE): fecha de negocio de la fila, proveniente de `DIA_TRANSPORTE`. Integra la clave del hecho junto con `id_servicio`.
+- `fecha_proceso` (DATE): fecha de la ejecución que ingiere/procesa el registro, no forma parte de la clave de negocio. Se conserva también en el manifiesto del lote.
+- `ts_actualizacion` (TIMESTAMPTZ): instante de la última inserción o cambio efectivo del registro, almacenado en UTC.
+- `id_lote`: identificador que enlaza filas, resultado de controles y archivo RAW con su SHA-256. Un reproceso sin cambios en el contenido no duplica hechos.
 
 ### Granularidad y controles de claves
 
@@ -93,6 +100,12 @@ flowchart LR
 | CTL | PostgreSQL esquema `ctl` | Manifiesto de fuentes, ejecuciones, métricas DQ, conciliación por partición y revisiones. |
 
 El modelo de servicio conserva jurisdicción, provincia, municipio y AMBA: no interpreta JN como provincia, ni atribuye a subtes ubicaciones inexistentes. El identificador estable no se basa únicamente en la descripción de una línea. El alcance inicial es 2026; su huella PostgreSQL se medirá antes de aceptar la carga completa.
+
+### Diccionario de datos y comentarios obligatorios
+
+Antes de ejecutar cualquier DDL, cada tabla tendrá documentado su objetivo, granularidad, origen, clave primaria/foránea y responsable lógico de carga. Cada campo tendrá su nombre, tipo, nulabilidad, significado, campo/capa de origen, transformación o regla de negocio, y restricciones o valores válidos cuando apliquen. Se distinguirán valores faltantes, códigos especiales y campos técnicos.
+
+En PostgreSQL, cada tabla y cada columna de `con`, `dm` y `ctl` tendrá comentarios persistentes mediante `COMMENT ON TABLE` y `COMMENT ON COLUMN`, visibles desde DBeaver y el catálogo. Las columnas técnicas (`fecha_proceso`, `fecha_transporte`, `id_lote`, `hash_registro`, `ts_actualizacion`) no serán excepciones. Para RAW, CUR y REF, el diccionario versionado mantendrá el equivalente y su linaje. La validación del despliegue comprobará que no queden tablas ni columnas propias sin comentario. El diccionario se actualizará en el mismo commit que los cambios de esquema.
 
 ### Calidad, reconciliación y actualizaciones
 
