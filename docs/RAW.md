@@ -1,4 +1,6 @@
-# 1 RAW | carga y control de archivos
+# PRELANDING | carga y control de archivos
+
+**Actualización:** La nomenclatura final distingue PRELANDING (archivo original) de [1RAW consultable en PostgreSQL](1RAW.md). El registro histórico de la primera carga sigue debajo. El manifiesto ya apunta a `prelanding/`; la copia anterior `raw/` se conserva sin referencia. Los comandos de ingesta actuales usan PRELANDING, no el prefijo antiguo.
 
 **Rama Git:** `desarrollo/raw`. **Rama Neon:** `development` (hija de producción). No aplicar esta prueba a `production`.
 
