@@ -41,13 +41,15 @@ def sql_inicio_tramo(m):
 
 def cierre_sql(m,estado):
     if estado not in ("OK","SIN_CAMBIOS","BASELINE"):raise ValueError("Estado inválido")
+    stats="schemaname IN ('de_sube_1raw','de_sube_2cur','de_sube_3ref','de_sube_datamart')"
+    contador=lambda campo: "0" if estado=="SIN_CAMBIOS" else f"(SELECT coalesce(sum({campo}),0) FROM pg_stat_xact_user_tables WHERE {stats})"
     return f"""UPDATE ctl.sube_bitacora_ejecuciones b SET
 estado={lit(estado)},ts_fin=clock_timestamp(),bytes_pg_despues=pg_database_size(current_database()),
 duracion_sql_ms=round(extract(epoch from (clock_timestamp()-ts_sql_inicio))*1000)::bigint,
 duracion_total_ms=round(extract(epoch from (clock_timestamp()-ts_inicio))*1000)::bigint,
-inserciones_bd=(SELECT coalesce(sum(n_tup_ins),0) FROM pg_stat_xact_user_tables WHERE schemaname IN ('de_sube_1raw','de_sube_2cur','de_sube_3ref','de_sube_datamart')),
-actualizaciones_bd=(SELECT coalesce(sum(n_tup_upd),0) FROM pg_stat_xact_user_tables WHERE schemaname IN ('de_sube_1raw','de_sube_2cur','de_sube_3ref','de_sube_datamart')),
-eliminaciones_bd=(SELECT coalesce(sum(n_tup_del),0) FROM pg_stat_xact_user_tables WHERE schemaname IN ('de_sube_1raw','de_sube_2cur','de_sube_3ref','de_sube_datamart'))
+inserciones_bd={contador('n_tup_ins')},
+actualizaciones_bd={contador('n_tup_upd')},
+eliminaciones_bd={contador('n_tup_del')}
 WHERE b.id_ejecucion={lit(m['id_ejecucion'])} AND b.estado='INICIADA'"""
 
 def fallo_sql(m,etapa,codigo=None,detalle=None,estado="ERROR",duracion_sql_ms=None):

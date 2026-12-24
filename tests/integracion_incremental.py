@@ -73,7 +73,8 @@ VALUES(%s,%s,%s,%s,'fixture',%s,%s,%s,%s,%s,'fixture',%s,'VERIFICADO')""",(lote,
         assert c.execute("SELECT sum(cantidad_usos) FROM de_sube_datamart.usos_diarios_modo_amba").fetchone()[0]==3651
         p,stmts=ejecutar(s,f)
         assert all(not x.startswith(("DELETE FROM de_sube_","INSERT INTO de_sube_")) for x in stmts)
-        assert c.execute("SELECT estado,inserciones_bd,actualizaciones_bd,eliminaciones_bd FROM ctl.sube_bitacora_ejecuciones WHERE id_ejecucion=%s",(p["auditoria"]["id_ejecucion"],)).fetchone()==("SIN_CAMBIOS",0,0,0)
+        fila=c.execute("SELECT estado,inserciones_bd,actualizaciones_bd,eliminaciones_bd FROM ctl.sube_bitacora_ejecuciones WHERE id_ejecucion=%s",(p["auditoria"]["id_ejecucion"],)).fetchone()
+        assert fila==("SIN_CAMBIOS",0,0,0),fila
         assert c.execute("""SELECT sum(modificaciones),sum(vencimientos) FROM ctl.sube_bitacora_cambios_diarios WHERE clase IN ('REVISION','VENCIDO')""").fetchone()==(2,2)
         assert c.execute("SELECT count(*) FROM ctl.vw_sube_patron_correcciones WHERE modificaciones=1 AND antiguedad_maxima=2").fetchone()[0]==2
         s,f=archivos(date(2026,12,22),correccion=True,baja=True);p,_=ejecutar(s,f,fail=True)
