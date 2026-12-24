@@ -4,6 +4,10 @@ from decimal import Decimal
 import altair as alt
 import pandas as pd
 import streamlit as st
+# Community Cloud ejecuta el archivo desde dashboard/; asegurar importación desde repo.
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from dashboard.data_access import query
 
 st.set_page_config(page_title="SUBE | Movilidad en datos", page_icon="🚌", layout="wide")
