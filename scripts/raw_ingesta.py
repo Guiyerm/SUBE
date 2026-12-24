@@ -1,4 +1,4 @@
-"""Ingesta RAW de SUBE: copia original, manifiesto y reejecución segura."""
+"""Ingesta PRELANDING de SUBE: copia original, manifiesto y reejecución segura."""
 from __future__ import annotations
 
 import argparse
@@ -34,7 +34,7 @@ class Perfil:
 
     @property
     def object_key(self) -> str:
-        return (f"raw/sube/anio={self.anio_origen}/sha256={self.sha256}/"
+        return (f"prelanding/sube/anio={self.anio_origen}/sha256={self.sha256}/"
                 f"dat-ab-usos-{self.anio_origen}.csv")
 
 
