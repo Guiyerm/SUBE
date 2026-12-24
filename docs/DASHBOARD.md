@@ -23,6 +23,8 @@ Nunca subir el archivo de secretos al repositorio ni usar credenciales de propie
 
 ## Publicación
 
+**[Dashboard publicado](https://sube-movilidad-gp.streamlit.app/)** — acceso público a datos abiertos, ambiente DESA.
+
 En [Streamlit Community Cloud](https://share.streamlit.io/), crear app desde GitHub:
 - Repo: Guiyerm/SUBE.
 - Rama: desarrollo/dashboard.
@@ -39,7 +41,7 @@ Instalar pytest localmente y ejecutar desde la raíz:
 .\.venv\Scripts\python.exe -m pytest -q tests/test_dashboard.py
 ```
 
-Pruebas ejecutadas 24/12/2026: 4 passed, con datos de prueba y acceso simulado. Se comprobaron KPIs, filtros de modo/AMBA/fecha, las cuatro páginas, TOTAL independiente del filtro modal, estado sin datos y errores sin revelar secretos. Consultas reales del rol `sube_dashboard` en Neon se validaron anteriormente en 4CON/DM; conexión directa desde el equipo de pruebas devolvió OperationalError (no se muestra la URL). **Falta verificar despliegue y conexión efectiva desde Streamlit Cloud.**
+Pruebas ejecutadas 24/12/2026: 4 passed, con datos de prueba y acceso simulado. Se comprobaron KPIs, filtros de modo/AMBA/fecha, las cuatro páginas, TOTAL independiente del filtro modal, estado sin datos y errores sin revelar secretos. Consultas reales del rol `sube_dashboard` en Neon se validaron anteriormente en 4CON/DM; conexión directa desde el equipo de pruebas devolvió OperationalError (no se muestra la URL). **Despliegue verificado el 24/12/2026.** Se corrigió la importación del paquete en Community Cloud (ruta del repositorio), se repitieron las cuatro pruebas locales y se reinició la app. Con usuario lector SSL y datos reales, las cuatro páginas funcionaron; panorama 3.447.720.912 usos / 356 días, AMBA 2.630.918.216 usos, tarjetas TOTAL 1.389.058.018, 2.065 grupos con ambas fuentes; revisión 622.096 usos, preliminares 195.839.140 (5,68%). Confirmado acceso público; se restauraron filtros nacionales.
 
 ## Semántica
 
