@@ -2,7 +2,7 @@
 
 Proyecto de portfolio para analizar el uso del transporte público argentino con datos abiertos de la red SUBE. El objetivo es construir un pipeline reproducible con capas RAW, CUR, REF, CON y DM, controles de calidad, PostgreSQL y visualizaciones en Streamlit.
 
-**Estado al 24/12/2026:** infraestructura preparada, archivo de entrada perfilado y modelo propuesto. Todavía no se ejecutó el ETL ni se publicaron tablas o gráficos.
+**Estado al 24/12/2026 (desarrollo):** infraestructura preparada y carga RAW real verificada; manifiesto, script y pruebas offline disponibles. CUR, REF, CON y DM aún no cargadas. Producción permanece intacta. [Guía RAW y evidencias](docs/RAW.md).
 
 ## 1. Fuente y alcance
 
@@ -133,4 +133,4 @@ Python 3.12, Git, Docker Desktop con WSL2, DBeaver, Pandas, PyArrow, DuckDB (tra
 
 ## 5. Próximo paso
 
-Acordar modelo y retención. Crear rama de desarrollo, implementar ingesta RAW y control de versiones, y validar cada capa con el CSV real antes de cargar producción. Por ahora no hay automatización activa ni datos publicados.
+[RAW verificada en desarrollo](docs/RAW.md): confirmar ejecución conectada del script desde la notebook cuando estén configurados los secretos y acordar retención. Próximo: implementar CUR, con controles y conciliación contra el archivo original. Todavía no hay automatización activa ni datos publicados en producción.
