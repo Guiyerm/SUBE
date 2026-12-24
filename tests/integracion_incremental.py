@@ -14,7 +14,7 @@ def run():
         c.execute("CREATE SCHEMA ctl")
         c.execute("CREATE ROLE sube_owner")
         c.execute("CREATE ROLE sube_etl; CREATE ROLE sube_dashboard")
-        for name in ["001_ctl_control_archivos.sql","002_de_sube_1raw.sql","003_de_sube_2cur.sql","005_de_sube_1raw_fuentes.sql","007_de_sube_2cur_fuentes.sql","009_de_sube_3ref.sql","011_de_sube_4con.sql","012_de_sube_datamart.sql"]:
+        for name in ["001_ctl_control_archivos.sql","002_de_sube_1raw.sql","003_de_sube_2cur.sql","005_de_sube_1raw_fuentes.sql","007_de_sube_2cur_fuentes.sql","009_de_sube_3ref.sql","011_de_sube_4con.sql","012_de_sube_datamart.sql","014_ctl_bitacoras.sql"]:
             c.execute((ROOT/"sql"/name).read_text())
         lote_cal=uuid4()
         c.execute("""INSERT INTO ctl.control_archivos_calendario
@@ -47,12 +47,15 @@ VALUES(%s,%s,%s,%s,'fixture',%s,%s,%s,%s,%s,'fixture',%s,'VERIFICADO')""",(lote,
         def ejecutar(source,files,fail=False):
             actual={t:leer_dias(c,t) for t in CAMPOS}
             p,stmts=sql_batch(source,actual,files,meta)
+            m=p["auditoria"]
+            c.execute(inicio_sql(m))
             if fail:
                 try:
                     with c.transaction():
                         for sql in stmts:c.execute(sql)
                 except psycopg.Error as e:
                     assert "Clave de negocio desapareció" in str(e),str(e)
+                    c.execute(fallo_sql(m,"VALIDACION",e.sqlstate,"Clave ausente dentro de la ventana"))
                 else: raise AssertionError("Debió abortar")
                 assert actual=={t:leer_dias(c,t) for t in CAMPOS}
             elif stmts:
@@ -68,8 +71,15 @@ VALUES(%s,%s,%s,%s,'fixture',%s,%s,%s,%s,%s,'fixture',%s,'VERIFICADO')""",(lote,
         assert p["fuentes"]["usos"]["dias_modificados"]==[date(2026,12,20)]
         assert c.execute("SELECT count(*),sum(cantidad),min(fecha_transporte),max(fecha_transporte) FROM de_sube_3ref.fct_usos_diarios").fetchone()==(365,3651,date(2025,12,23),date(2026,12,22))
         assert c.execute("SELECT sum(cantidad_usos) FROM de_sube_datamart.usos_diarios_modo_amba").fetchone()[0]==3651
-        p,stmts=ejecutar(s,f);assert not stmts
-        s,f=archivos(date(2026,12,22),correccion=True,baja=True);ejecutar(s,f,fail=True)
-        print("OK: carga inicial, nuevo día, corrección histórica, vencimiento anual, DM, replay y rollback de bajas.")
+        p,stmts=ejecutar(s,f)
+        assert all(not x.startswith(("DELETE FROM de_sube_","INSERT INTO de_sube_")) for x in stmts)
+        assert c.execute("SELECT estado,inserciones_bd,actualizaciones_bd,eliminaciones_bd FROM ctl.sube_bitacora_ejecuciones WHERE id_ejecucion=%s",(p["auditoria"]["id_ejecucion"],)).fetchone()==("SIN_CAMBIOS",0,0,0)
+        assert c.execute("""SELECT sum(modificaciones),sum(vencimientos) FROM ctl.sube_bitacora_cambios_diarios WHERE clase IN ('REVISION','VENCIDO')""").fetchone()==(2,2)
+        assert c.execute("SELECT count(*) FROM ctl.vw_sube_patron_correcciones WHERE modificaciones=1 AND antiguedad_maxima=2").fetchone()[0]==2
+        s,f=archivos(date(2026,12,22),correccion=True,baja=True);p,_=ejecutar(s,f,fail=True)
+        assert c.execute("SELECT estado,etapa_error FROM ctl.sube_bitacora_ejecuciones WHERE id_ejecucion=%s",(p["auditoria"]["id_ejecucion"],)).fetchone()==("ERROR","VALIDACION")
+        assert c.execute("SELECT count(*) FROM ctl.sube_bitacora_cambios_diarios WHERE id_ejecucion=%s",(p["auditoria"]["id_ejecucion"],)).fetchone()[0]==0
+        assert c.execute("SELECT count(*) FROM ctl.sube_bitacora_ejecuciones WHERE estado='OK' AND duracion_sql_ms>=0 AND bytes_pg_antes>0 AND bytes_pg_despues>0 AND inserciones_bd>0").fetchone()[0]==2
+        print("OK: carga inicial, nuevo día, corrección histórica, vencimiento anual, DM, replay, rollback de bajas, registro de ejecuciones, recursos, correcciones y fallas.")
 
 if __name__=="__main__":run()

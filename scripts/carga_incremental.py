@@ -11,6 +11,7 @@ from pathlib import Path
 from datetime import date
 from uuid import UUID
 from planificar_actualizacion import CAMPOS, hashes_csv, plan
+from bitacora import meta_carga, inicio_sql, sql_inicio_tramo, cierre_sql, fallo_sql, cambios_sql
 
 ROOT=Path(__file__).resolve().parents[1]
 CAP_BYTES=900*1024**2
@@ -70,7 +71,7 @@ def dm_refresh():
     if len(r)!=10: raise ValueError("Contrato DM cambió; revisar")
     return r
 
-def sql_batch(origen, actual, archivos, manifiestos):
+def sql_batch(origen, actual, archivos, manifiestos, mediciones=None):
     """archivos[tipo] = [(año,path)]; manifiestos[sha] contiene id_lote, fecha_proceso verificada.
     Se prepara sin escribir. Debe ejecutar el lote completo en una sesión/transacción.
     """
@@ -78,12 +79,17 @@ def sql_batch(origen, actual, archivos, manifiestos):
     changes={t:set(p["fuentes"][t]["dias_nuevos"]+p["fuentes"][t]["dias_modificados"]) for t in CAMPOS}
     expired={t:set(p["fuentes"][t]["dias_vencidos"]) for t in CAMPOS}
     affected=set().union(*changes.values(),*expired.values())
-    if not affected: return p,[]
+    auditoria=meta_carga(p,origen,actual,archivos,mediciones)
+    p["auditoria"]=auditoria
+    base=["SELECT pg_advisory_xact_lock(hashtextextended('sube_actualizacion_diaria',0))",
+          assert_sql("current_database()='sube'","Base incorrecta"),
+          inicio_sql(auditoria),
+          assert_sql(f"EXISTS (SELECT 1 FROM ctl.sube_bitacora_ejecuciones WHERE id_ejecucion={lit(auditoria['id_ejecucion'])} AND estado='INICIADA')","Ejecución ya finalizada"),
+          sql_inicio_tramo(auditoria)]
+    if not affected: return p,base+[cierre_sql(auditoria,"SIN_CAMBIOS")]
     n=sum(v["filas_a_procesar"] for v in p["fuentes"].values())
     if n>MAX_DELTA: raise ValueError("Delta grande; revisar capacidad y dividir en lotes validados")
-    stmts=["SELECT pg_advisory_xact_lock(hashtextextended('sube_actualizacion_diaria',0))",
-      assert_sql("current_database()='sube'","Base incorrecta"),
-      assert_sql(f"pg_database_size(current_database())+{n*2048} < {CAP_BYTES}","Capacidad insuficiente para el delta"),
+    stmts=base+[assert_sql(f"pg_database_size(current_database())+{n*2048} < {CAP_BYTES}","Capacidad insuficiente para el delta"),
       "CREATE TEMP TABLE tmp_fechas(fecha date PRIMARY KEY) ON COMMIT DROP",
       "INSERT INTO tmp_fechas VALUES "+",".join(f"({lit(d)})" for d in sorted(affected)),
       "CREATE TEMP TABLE tmp_meses ON COMMIT DROP AS SELECT DISTINCT date_trunc('month',fecha::timestamp)::date mes FROM tmp_fechas"]
@@ -142,6 +148,7 @@ def sql_batch(origen, actual, archivos, manifiestos):
                   assert_sql(f"NOT EXISTS (SELECT 1 FROM tmp_fct_{t} GROUP BY fecha_transporte,{clave} HAVING count(*)>1)","PK de negocio duplicada"),
                   assert_sql(f"NOT EXISTS (SELECT 1 FROM tmp_fct_{t} delta LEFT JOIN de_sube_3ref.dim_fecha d ON d.fecha=delta.fecha_transporte WHERE d.fecha IS NULL)","Falta calendario oficial"),
                   assert_sql(f"NOT EXISTS (SELECT 1 FROM {fact} anterior JOIN tmp_cambio_{t} f ON f.fecha=anterior.fecha_transporte LEFT JOIN tmp_fct_{t} delta USING(fecha_transporte,{clave}) WHERE delta.{clave} IS NULL)","Clave de negocio desapareció dentro de ventana: revisar corrección")]
+        stmts += cambios_sql(auditoria,t,fact,clave,actual[t],p["fecha_desde"])
         if t=="usos":
             stmts.append("""INSERT INTO de_sube_3ref.dim_servicio (id_servicio,nombre_empresa,linea,amba,tipo_transporte,jurisdiccion,provincia,municipio,fecha_primera_observacion)
 SELECT id_servicio,nombre_empresa,linea,amba,tipo_transporte,jurisdiccion,provincia,municipio,min(fecha_transporte) FROM tmp_cur_usos GROUP BY id_servicio,nombre_empresa,linea,amba,tipo_transporte,jurisdiccion,provincia,municipio
@@ -165,11 +172,14 @@ ON CONFLICT(id_segmento) DO NOTHING""")
     for dm in ("usos_mensuales_servicio","usos_mensuales_jurisdiccion","usos_mensuales_tipo_dia"):
         stmts.append(assert_sql(f"(SELECT coalesce(sum(cantidad),0) FROM de_sube_3ref.fct_usos_diarios)=(SELECT coalesce(sum(cantidad_usos),0) FROM de_sube_datamart.{dm})","DM mensual no concilia"))
     stmts.append(assert_sql(f"pg_database_size(current_database()) < {CAP_BYTES}","Capacidad supera margen gratuito"))
+    stmts.append(cierre_sql(auditoria,"OK"))
     return p,stmts
 
 
-def run_from_files(files, db_hashes, manifests, out, sentencias_json=None):
+def run_from_files(files, db_hashes, manifests, out, sentencias_json=None, auditoria_json=None):
     """Genera SQL con la evidencia de planificación; no ejecuta escrituras."""
+    import time,sys
+    wall=time.perf_counter(); cpu=time.process_time()
     sources={t:{} for t in CAMPOS}
     for t in CAMPOS:
         for year,path in files[t]:
@@ -177,7 +187,14 @@ def run_from_files(files, db_hashes, manifests, out, sentencias_json=None):
             if sources[t].keys() & h.keys(): raise ValueError("Año repetido")
             sources[t].update(h)
     prior={t:{date.fromisoformat(r["fecha"]):(int(r["filas"]),r["huella"]) for r in db_hashes[t]} for t in CAMPOS}
-    p,stmts=sql_batch(sources,prior,files,manifests)
+    mediciones={"duracion_perfil_ms":round((time.perf_counter()-wall)*1000),"cpu_perfil_ms":round((time.process_time()-cpu)*1000)}
+    if sys.platform.startswith("linux"):
+        import resource
+        mediciones["rss_pico_kib"]=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    p,stmts=sql_batch(sources,prior,files,manifests,mediciones)
+    if auditoria_json is not None:
+        m=p["auditoria"]
+        Path(auditoria_json).write_text(json.dumps({"meta":m,"inicio_sql":inicio_sql(m),"fallo_sql":fallo_sql(m,"SQL",detalle="La transacción no se confirmó. Consultar diagnóstico saneado.")},ensure_ascii=False),encoding="utf8")
     if sentencias_json is not None:
         Path(sentencias_json).write_text(json.dumps(stmts,ensure_ascii=False),encoding="utf8")
     if stmts:
@@ -196,7 +213,8 @@ if __name__=="__main__":
     ap.add_argument("--manifiestos",type=Path,required=True)
     ap.add_argument("--sql-salida",type=Path,required=True)
     ap.add_argument("--sentencias-json",type=Path,help="Lista de sentencias para una transacción; no ejecutar separadamente")
+    ap.add_argument("--auditoria-json",type=Path,help="SQL de alta previo y cierre en caso de rollback, para registrar fallas fuera de la transacción")
     a=ap.parse_args()
     files={t:[(int(re.search(r"(\d{4})\.csv$",p.name).group(1)),p) for p in getattr(a,t)] for t in CAMPOS}
-    p=run_from_files(files,json.loads(a.huellas_db.read_text()),json.loads(a.manifiestos.read_text()),a.sql_salida,a.sentencias_json)
+    p=run_from_files(files,json.loads(a.huellas_db.read_text()),json.loads(a.manifiestos.read_text()),a.sql_salida,a.sentencias_json,a.auditoria_json)
     print(json.dumps(p,default=str,ensure_ascii=False,indent=2))

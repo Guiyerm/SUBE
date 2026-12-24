@@ -5,6 +5,8 @@ on:
     paths:
       - 'scripts/*incremental*'
       - 'scripts/planificar_actualizacion.py'
+      - 'scripts/bitacora.py'
+      - 'sql/014_ctl_bitacoras.sql'
       - 'tests/*incremental*'
       - '.github/workflows/test-incremental.yml'
 permissions:

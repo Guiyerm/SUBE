@@ -30,7 +30,7 @@ confirmó certificado HTTPS vencido en el servidor oficial. No se desactiva TLS.
    manifiestos). La transacción vuelve a comprobar las huellas para evitar carreras.
 4. Ejecutar exclusivamente en DESA SUBE tras revisar el plan. No ejecutar contra PROD.
 5. Verificar conteos, fechas, sumas, tamaño y tablero. Un replay del mismo contenido
-   no genera ninguna escritura.
+   solo escribe la bitácora de ejecución; no toca ninguna capa de datos.
 
 La prueba CI utiliza una base PostgreSQL 17 desechable y datos ficticios, no el ambiente Neon.
 La ejecución real de una nueva versión requiere los dos archivos oficiales, no datos simulados.
@@ -45,3 +45,62 @@ gzip permite recuperar byte a byte el CSV y verificar el SHA original.
 Medición sobre los archivos originales: usos 69,5 MB → 7,40 MB y tarjetas
 4,25 MB → 0,43 MB. A ese ritmo, 365 pares de versiones comprimidas consumirían
 aproximadamente 2,86 GB; controlar capacidad efectiva y versionado del servidor.
+
+
+## Bitácoras de datos y de ejecución
+
+La migración `sql/014_ctl_bitacoras.sql` crea en DESA dos tablas de control y una
+vista de análisis. Cada campo está comentado para poder consultarlo desde DBeaver.
+
+- `ctl.sube_bitacora_ejecuciones`: un intento por UUID, hora y estado, fuentes y
+  hashes, volumen comparado y delta, duración perfil/SQL/total, CPU y RSS del
+  proceso local si disponibles, tamaño PostgreSQL antes/después, tamaño de
+  PRELANDING cuando se mide, filas físicas insertadas/actualizadas/eliminadas,
+  etapa, SQLSTATE o error TLS y detalle saneado. Métricas ausentes son NULL,
+  no cero. Las CU-horas de Neon y el egress mensual son cuotas del proyecto y
+  no CPU ni transferencia atribuible directamente a una carga.
+- `ctl.sube_bitacora_cambios_diarios`: por fuente y fecha de transporte, altas,
+  modificaciones de hash REF, registros sin cambio, vencimientos y antigüedad
+  respecto a la última fecha común. Diferencia cambios lógicos de reescrituras de
+  un día. Las bajas inesperadas de fuente abortan y se registran como fallo.
+- `ctl.vw_sube_patron_correcciones`: rangos 0–7, 8–30, 31–90, 91–180 y >180 días;
+  excluye días nuevos normales y expiraciones. Conserva altas tardías.
+
+### Protocolo de ejecución y fallos
+
+Generar el SQL con `--auditoria-json auditoria.json --sentencias-json sentencias.json`.
+Ejecutar `inicio_sql` del JSON en una transacción separada; luego todas las sentencias
+del segundo JSON juntas. El cierre OK y el detalle de cambios se confirman con los
+datos. Si hubo rollback, ejecutar el cierre ERROR fuera de la transacción, con código
+y diagnóstico saneado. Si falla perfilado o descarga antes de generar SQL, crear una
+fila independiente con UUID, tipo CARGA o DESCARGA, fase, fecha y error; no registrar
+modificaciones ficticias. Una ejecución INICIADA que quede interrumpida requiere
+revisar si hubo commit antes de cerrarla; no declarar éxito por defecto.
+
+### Cómo decidir la ventana óptima
+
+Conservar la comparación anual al inicio. Comparar de manera separada por fuente y
+revisión real de publicación. Observar al menos 60 días de comparación con archivos
+válidos y suficientes versiones distintas; los replays y errores no prueban que
+no haya correcciones. Si no aparecen correcciones o altas históricas de >180 días,
+proponer una ventana diaria de seis meses más un colchón y una reconciliación
+anual semanal (sin reducir la retención consultable de un año). Si esa revisión
+detecta cambios más antiguos, informar y volver a ampliar la ventana. No cambiar
+automáticamente el alcance basándose solo en un puñado de días sin novedades.
+
+Consultas de seguimiento:
+```sql
+SELECT fecha_proceso, tipo_ejecucion, estado, filas_origen, filas_raw_evaluadas,
+       filas_delta, filas_vencidas, duracion_perfil_ms, duracion_sql_ms,
+       duracion_total_ms, cpu_perfil_ms, rss_pico_kib,
+       bytes_pg_antes, bytes_pg_despues, bytes_prelanding_despues,
+       inserciones_bd, actualizaciones_bd, eliminaciones_bd,
+       etapa_error, codigo_error, detalle_error
+FROM ctl.sube_bitacora_ejecuciones
+ORDER BY ts_inicio DESC;
+
+SELECT fuente, rango_antiguedad, dias_fuente_con_novedades, modificaciones,
+       altas_historicas, antiguedad_maxima
+FROM ctl.vw_sube_patron_correcciones
+ORDER BY fuente, rango_antiguedad;
+```
