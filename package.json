@@ -1,0 +1,9 @@
+{
+  "name": "sube-fuentes-raw",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@neondatabase/serverless": "1.2.2",
+    "csv-parse": "7.0.3"
+  }
+}
