@@ -2,7 +2,7 @@
 
 Proyecto de portfolio para analizar el uso del transporte público argentino con datos abiertos de la red SUBE. El objetivo es construir un pipeline reproducible con capas RAW, CUR, REF, CON y DM, controles de calidad, PostgreSQL y visualizaciones en Streamlit.
 
-**Estado al 24/12/2026 (desarrollo):** infraestructura preparada y carga RAW real verificada; manifiesto, script y pruebas offline disponibles. CUR, REF, CON y DM aún no cargadas. Producción permanece intacta. [Guía RAW y evidencias](docs/RAW.md).
+**Estado al 24/12/2026 (desarrollo):** PRELANDING y 1RAW PostgreSQL verificadas con el CSV completo; 592.401 filas, 13 columnas TEXT comentadas. 2CUR, 3REF, 4CON y DM pendientes. Producción permanece intacta. [Guía de PRELANDING](docs/RAW.md) · [Guía de 1RAW y nomenclatura DESA/PROD](docs/1RAW.md).
 
 ## 1. Fuente y alcance
 
@@ -77,8 +77,9 @@ En diciembre hay 37.182 filas preliminares; otras 252 aparecen en meses anterior
 
 ```mermaid
 flowchart LR
-  A[CSV oficial] --> R[1 RAW: objeto inmutable]
-  R --> C[2 CUR: Parquet tipado]
+  A[CSV oficial] --> L[PRELANDING: objeto inmutable]
+  L --> R[1RAW: PostgreSQL todo TEXT]
+  R --> C[2CUR: datos tipados]
   C --> F[3 REF: dimensiones y hechos]
   F --> P[4 CON: PostgreSQL]
   P --> M[5 DM: agregados]
@@ -92,11 +93,12 @@ flowchart LR
 
 | Capa | Almacenamiento | Producto / responsabilidad |
 |---|---|---|
-| RAW | Neon Object Storage privado | Copia exacta del CSV; archivo por año y hash. Manifiesto con URL, tamaño, SHA-256, fecha de descarga y estado. |
-| CUR | Parquet, particionado por año/mes | `usos_diarios`: los 10 campos tipados, normalización, códigos especiales conservados. Rechazos con motivo y trazabilidad. |
-| REF | Parquet, consultado con DuckDB | `dim_fecha`, `dim_servicio` (siete atributos de la clave), `fct_usos_diarios` (fecha, id_servicio, cantidad, dato_preliminar, hash de registro). |
-| CON | PostgreSQL esquema `con` | `dim_fecha`, `dim_servicio`, `fct_usos_diarios` con claves primarias y foráneas. Clave del hecho: fecha + id_servicio. |
-| DM | PostgreSQL esquema `dm` | `usos_diarios_modo_amba`, `usos_mensuales_jurisdiccion`, `usos_mensuales_servicio`. Totales y proporción de usos preliminares. |
+| PRELANDING | Neon Object Storage privado | Copia exacta del CSV; archivo por año y hash. Manifiesto con URL, tamaño, SHA-256, fecha de descarga y estado. |
+| 1RAW | PostgreSQL `de_sube_1raw` / `pr_sube_1raw` | `transporte_sube_usos`: los 10 campos originales TEXT y 3 campos técnicos TEXT. Sin casteos ni limpieza. |
+| 2CUR | Esquema propuesto `de_sube_2cur` / `pr_sube_2cur`; Parquet para almacenamiento auxiliar | `usos_diarios`: los 10 campos tipados, normalización, códigos especiales conservados. Rechazos con motivo y trazabilidad. |
+| 3REF | Esquema propuesto `de_sube_3ref` / `pr_sube_3ref`; Parquet auxiliar | `dim_fecha`, `dim_servicio` (siete atributos de la clave), `fct_usos_diarios` (fecha, id_servicio, cantidad, dato_preliminar, hash de registro). |
+| 4CON | Esquema propuesto `de_sube_4con` / `pr_sube_4con` | `dim_fecha`, `dim_servicio`, `fct_usos_diarios` con claves primarias y foráneas. Clave del hecho: fecha + id_servicio. |
+| DM | Esquema propuesto `de_sube_datamart` / `pr_sube_datamart` | `usos_diarios_modo_amba`, `usos_mensuales_jurisdiccion`, `usos_mensuales_servicio`. Totales y proporción de usos preliminares. |
 | CTL | PostgreSQL esquema `ctl` | Manifiesto de fuentes, ejecuciones, métricas DQ, conciliación por partición y revisiones. |
 
 El modelo de servicio conserva jurisdicción, provincia, municipio y AMBA: no interpreta JN como provincia, ni atribuye a subtes ubicaciones inexistentes. El identificador estable no se basa únicamente en la descripción de una línea. El alcance inicial es 2026; su huella PostgreSQL se medirá antes de aceptar la carga completa.
@@ -105,7 +107,7 @@ El modelo de servicio conserva jurisdicción, provincia, municipio y AMBA: no in
 
 Antes de ejecutar cualquier DDL, cada tabla tendrá documentado su objetivo, granularidad, origen, clave primaria/foránea y responsable lógico de carga. Cada campo tendrá su nombre, tipo, nulabilidad, significado, campo/capa de origen, transformación o regla de negocio, y restricciones o valores válidos cuando apliquen. Se distinguirán valores faltantes, códigos especiales y campos técnicos.
 
-En PostgreSQL, cada tabla y cada columna de `con`, `dm` y `ctl` tendrá comentarios persistentes mediante `COMMENT ON TABLE` y `COMMENT ON COLUMN`, visibles desde DBeaver y el catálogo. Las columnas técnicas (`fecha_proceso`, `fecha_transporte`, `id_lote`, `hash_registro`, `ts_actualizacion`) no serán excepciones. Para RAW, CUR y REF, el diccionario versionado mantendrá el equivalente y su linaje. La validación del despliegue comprobará que no queden tablas ni columnas propias sin comentario. El diccionario se actualizará en el mismo commit que los cambios de esquema.
+En PostgreSQL, cada tabla y cada columna de las capas de datos y `ctl` tendrá comentarios persistentes mediante `COMMENT ON TABLE` y `COMMENT ON COLUMN`, visibles desde DBeaver y el catálogo. Las columnas técnicas (`fecha_proceso`, `fecha_transporte`, `id_lote`, `hash_registro`, `ts_actualizacion`) no serán excepciones. Para RAW, CUR y REF, el diccionario versionado mantendrá el equivalente y su linaje. La validación del despliegue comprobará que no queden tablas ni columnas propias sin comentario. El diccionario se actualizará en el mismo commit que los cambios de esquema.
 
 ### Calidad, reconciliación y actualizaciones
 
@@ -133,4 +135,4 @@ Python 3.12, Git, Docker Desktop con WSL2, DBeaver, Pandas, PyArrow, DuckDB (tra
 
 ## 5. Próximo paso
 
-[RAW verificada en desarrollo](docs/RAW.md): confirmar ejecución conectada del script desde la notebook cuando estén configurados los secretos y acordar retención. Próximo: implementar CUR, con controles y conciliación contra el archivo original. Todavía no hay automatización activa ni datos publicados en producción.
+[PRELANDING y 1RAW verificadas en desarrollo](docs/1RAW.md): confirmar ejecución conectada Python desde la notebook cuando estén configurados los secretos, acordar retención. Próximo: implementar 2CUR, con controles y conciliación contra 1RAW. Todavía no hay automatización activa ni datos publicados en producción.
