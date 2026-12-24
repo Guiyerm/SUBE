@@ -2,7 +2,7 @@
 
 Proyecto de portfolio para analizar el uso del transporte público argentino con datos abiertos de la red SUBE. El objetivo es construir un pipeline reproducible con capas RAW, CUR, REF, CON y DM, controles de calidad, PostgreSQL y visualizaciones en Streamlit.
 
-**Estado al 24/12/2026 (desarrollo):** PRELANDING, 1RAW y 2CUR verificadas con el CSV completo: 592.401 filas conciliadas, 84 casos marcados para revisión y 0 diferencias de cantidad/fecha por fila. Tarjetas SUBE (84.120 filas) y calendario oficial (35 eventos) incorporados y conciliados hasta 2CUR, con controles de calidad. [Guía de curado de fuentes](docs/2CUR_FUENTES.md). 3REF, 4CON y DM pendientes. [Guía de 2CUR](docs/2CUR.md) · [Fuentes adicionales](docs/FUENTES_ADICIONALES.md). Producción permanece intacta. [Guía de PRELANDING](docs/RAW.md) · [Guía de 1RAW y nomenclatura DESA/PROD](docs/1RAW.md).
+**Estado al 24/12/2026 (desarrollo):** PRELANDING, 1RAW y 2CUR verificadas con el CSV completo: 592.401 filas conciliadas, 84 casos marcados para revisión y 0 diferencias de cantidad/fecha por fila. Tarjetas SUBE (84.120 filas) y calendario oficial (35 eventos) incorporados y conciliados hasta 2CUR, con controles de calidad. [Guía de curado de fuentes](docs/2CUR_FUENTES.md). [3REF semilla implementada](docs/3REF.md): 7 tablas, 592.401 usos y 84.120 tarjetas conciliadas; replay 0 insertadas. 4CON y DM pendientes. [Guía de 2CUR](docs/2CUR.md) · [Fuentes adicionales](docs/FUENTES_ADICIONALES.md). Producción permanece intacta. [Guía de PRELANDING](docs/RAW.md) · [Guía de 1RAW y nomenclatura DESA/PROD](docs/1RAW.md).
 
 ## 1. Fuente y alcance
 
@@ -96,7 +96,7 @@ flowchart LR
 | PRELANDING | Neon Object Storage privado | Copia exacta del CSV; archivo por año y hash. Manifiesto con URL, tamaño, SHA-256, fecha de descarga y estado. |
 | 1RAW | PostgreSQL `de_sube_1raw` / `pr_sube_1raw` | `transporte_sube_usos`: los 10 campos originales TEXT y 3 campos técnicos TEXT. Sin casteos ni limpieza. |
 | 2CUR | PostgreSQL `de_sube_2cur` (DESA implementado), `pr_sube_2cur` futuro | `transporte_sube_usos`: los 10 campos tipados, 3 técnicos, id_servicio, flag_revision y motivo_revision. Validación previa, trazabilidad, preservación de casos dudosos. |
-| 3REF | Esquema propuesto `de_sube_3ref` / `pr_sube_3ref`; Parquet auxiliar | `dim_fecha`, `dim_servicio` (siete atributos de la clave), `fct_usos_diarios` (fecha, id_servicio, cantidad, dato_preliminar, hash de registro). |
+| 3REF | `de_sube_3ref` implementado / `pr_sube_3ref` futuro | Dimensiones fecha, servicio, segmento; hechos diarios usos y tarjetas; calendario y puente local. PK/FK, hash, linaje y conciliación de lotes semilla. |
 | 4CON | Esquema propuesto `de_sube_4con` / `pr_sube_4con` | `dim_fecha`, `dim_servicio`, `fct_usos_diarios` con claves primarias y foráneas. Clave del hecho: fecha + id_servicio. |
 | DM | Esquema propuesto `de_sube_datamart` / `pr_sube_datamart` | `usos_diarios_modo_amba`, `usos_mensuales_jurisdiccion`, `usos_mensuales_servicio`. Totales y proporción de usos preliminares. |
 | CTL | PostgreSQL esquema `ctl` | Manifiesto de fuentes, ejecuciones, métricas DQ, conciliación por partición y revisiones. |
@@ -135,4 +135,4 @@ Python 3.12, Git, Docker Desktop con WSL2, DBeaver, Pandas, PyArrow, DuckDB (tra
 
 ## 5. Próximo paso
 
-[PRELANDING y 1RAW verificadas en desarrollo](docs/1RAW.md): confirmar ejecución conectada Python desde la notebook cuando estén configurados los secretos, acordar retención. [2CUR implementada y conciliada](docs/2CUR.md). [Tarjetas y calendario incorporados a PRELANDING/1RAW](docs/FUENTES_ADICIONALES.md). [2CUR de ambas fuentes completada](docs/2CUR_FUENTES.md). Próximo: definir resolución de revisiones y reglas de versión vigente en 3REF, y diseñar 4CON y DM. Todavía no hay automatización activa ni datos publicados en producción.
+[PRELANDING y 1RAW verificadas en desarrollo](docs/1RAW.md): confirmar ejecución conectada Python desde la notebook cuando estén configurados los secretos, acordar retención. [2CUR implementada y conciliada](docs/2CUR.md). [Tarjetas y calendario incorporados a PRELANDING/1RAW](docs/FUENTES_ADICIONALES.md). [2CUR de ambas fuentes completada](docs/2CUR_FUENTES.md). [3REF validada](docs/3REF.md). Próximo: 4CON y DM; validar una segunda revisión real antes de automatizar el UPSERT SCD1. La base DESA ocupa 608 MiB; cuidar duplicación de hechos y snapshots. Todavía no hay automatización activa ni datos publicados en producción.
