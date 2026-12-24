@@ -168,7 +168,7 @@ ON CONFLICT(id_segmento) DO NOTHING""")
     return p,stmts
 
 
-def run_from_files(files, db_hashes, manifests, out):
+def run_from_files(files, db_hashes, manifests, out, sentencias_json=None):
     """Genera SQL con la evidencia de planificación; no ejecuta escrituras."""
     sources={t:{} for t in CAMPOS}
     for t in CAMPOS:
@@ -178,6 +178,8 @@ def run_from_files(files, db_hashes, manifests, out):
             sources[t].update(h)
     prior={t:{date.fromisoformat(r["fecha"]):(int(r["filas"]),r["huella"]) for r in db_hashes[t]} for t in CAMPOS}
     p,stmts=sql_batch(sources,prior,files,manifests)
+    if sentencias_json is not None:
+        Path(sentencias_json).write_text(json.dumps(stmts,ensure_ascii=False),encoding="utf8")
     if stmts:
         Path(out).write_text("BEGIN;\n"+";\n".join(stmts)+";\nCOMMIT;\n",encoding="utf8")
     else:
@@ -193,7 +195,8 @@ if __name__=="__main__":
     ap.add_argument("--huellas-db",type=Path,required=True)
     ap.add_argument("--manifiestos",type=Path,required=True)
     ap.add_argument("--sql-salida",type=Path,required=True)
+    ap.add_argument("--sentencias-json",type=Path,help="Lista de sentencias para una transacción; no ejecutar separadamente")
     a=ap.parse_args()
     files={t:[(int(re.search(r"(\d{4})\.csv$",p.name).group(1)),p) for p in getattr(a,t)] for t in CAMPOS}
-    p=run_from_files(files,json.loads(a.huellas_db.read_text()),json.loads(a.manifiestos.read_text()),a.sql_salida)
+    p=run_from_files(files,json.loads(a.huellas_db.read_text()),json.loads(a.manifiestos.read_text()),a.sql_salida,a.sentencias_json)
     print(json.dumps(p,default=str,ensure_ascii=False,indent=2))

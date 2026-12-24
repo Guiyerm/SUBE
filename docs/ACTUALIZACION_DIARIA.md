@@ -34,3 +34,14 @@ confirmó certificado HTTPS vencido en el servidor oficial. No se desactiva TLS.
 
 La prueba CI utiliza una base PostgreSQL 17 desechable y datos ficticios, no el ambiente Neon.
 La ejecución real de una nueva versión requiere los dos archivos oficiales, no datos simulados.
+
+### Ejecución via conector en DESA
+El generador acepta `--sentencias-json` para devolver sentencias separadas que
+deben enviarse juntas en una única transacción PostgreSQL. El conector Neon
+permite ejecutar esa transacción en DESA (comprobado con tabla temporal, sin
+cambios permanentes). No utilizar sentencias una por una ni incluir credenciales
+en archivos. La copia de origen se prepara con `scripts/prelanding_version.py`;
+gzip permite recuperar byte a byte el CSV y verificar el SHA original.
+Medición sobre los archivos originales: usos 69,5 MB → 7,40 MB y tarjetas
+4,25 MB → 0,43 MB. A ese ritmo, 365 pares de versiones comprimidas consumirían
+aproximadamente 2,86 GB; controlar capacidad efectiva y versionado del servidor.
