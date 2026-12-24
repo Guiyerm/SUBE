@@ -2,7 +2,7 @@
 
 Proyecto de portfolio para analizar el uso del transporte público argentino con datos abiertos de la red SUBE. El objetivo es construir un pipeline reproducible con capas RAW, CUR, REF, CON y DM, controles de calidad, PostgreSQL y visualizaciones en Streamlit.
 
-**Estado al 24/12/2026 (desarrollo):** PRELANDING, 1RAW y 2CUR verificadas con el CSV completo: 592.401 filas conciliadas, 84 casos marcados para revisión y 0 diferencias de cantidad/fecha por fila. Tarjetas SUBE (84.120 filas) y calendario oficial (35 eventos) incorporados a PRELANDING/1RAW, con perfilado. 3REF, 4CON y DM pendientes. [Guía de 2CUR](docs/2CUR.md) · [Fuentes adicionales](docs/FUENTES_ADICIONALES.md). Producción permanece intacta. [Guía de PRELANDING](docs/RAW.md) · [Guía de 1RAW y nomenclatura DESA/PROD](docs/1RAW.md).
+**Estado al 24/12/2026 (desarrollo):** PRELANDING, 1RAW y 2CUR verificadas con el CSV completo: 592.401 filas conciliadas, 84 casos marcados para revisión y 0 diferencias de cantidad/fecha por fila. Tarjetas SUBE (84.120 filas) y calendario oficial (35 eventos) incorporados y conciliados hasta 2CUR, con controles de calidad. [Guía de curado de fuentes](docs/2CUR_FUENTES.md). 3REF, 4CON y DM pendientes. [Guía de 2CUR](docs/2CUR.md) · [Fuentes adicionales](docs/FUENTES_ADICIONALES.md). Producción permanece intacta. [Guía de PRELANDING](docs/RAW.md) · [Guía de 1RAW y nomenclatura DESA/PROD](docs/1RAW.md).
 
 ## 1. Fuente y alcance
 
@@ -135,4 +135,4 @@ Python 3.12, Git, Docker Desktop con WSL2, DBeaver, Pandas, PyArrow, DuckDB (tra
 
 ## 5. Próximo paso
 
-[PRELANDING y 1RAW verificadas en desarrollo](docs/1RAW.md): confirmar ejecución conectada Python desde la notebook cuando estén configurados los secretos, acordar retención. [2CUR implementada y conciliada](docs/2CUR.md). [Tarjetas y calendario incorporados a PRELANDING/1RAW](docs/FUENTES_ADICIONALES.md). Próximo: 2CUR de esas fuentes, definir resolución de revisiones y reglas de versión vigente en 3REF, y diseñar 4CON y DM. Todavía no hay automatización activa ni datos publicados en producción.
+[PRELANDING y 1RAW verificadas en desarrollo](docs/1RAW.md): confirmar ejecución conectada Python desde la notebook cuando estén configurados los secretos, acordar retención. [2CUR implementada y conciliada](docs/2CUR.md). [Tarjetas y calendario incorporados a PRELANDING/1RAW](docs/FUENTES_ADICIONALES.md). [2CUR de ambas fuentes completada](docs/2CUR_FUENTES.md). Próximo: definir resolución de revisiones y reglas de versión vigente en 3REF, y diseñar 4CON y DM. Todavía no hay automatización activa ni datos publicados en producción.
