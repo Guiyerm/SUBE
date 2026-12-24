@@ -7,3 +7,8 @@ __pycache__/
 *.csv
 *.parquet
 *.log
+
+# Secretos locales de Streamlit
+.streamlit/secrets.toml
+**/.streamlit/secrets.toml
+.pytest_cache/
