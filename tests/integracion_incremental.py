@@ -11,6 +11,9 @@ from planificar_actualizacion import leer_dias
 def run():
     with psycopg.connect(os.environ["TEST_DATABASE_URL"],autocommit=True) as c, tempfile.TemporaryDirectory() as d:
         assert c.execute("SELECT current_database(),inet_server_addr()::text").fetchone()[0]=="sube"
+        c.execute("CREATE SCHEMA ctl")
+        c.execute("CREATE ROLE sube_owner")
+        c.execute("CREATE ROLE sube_etl; CREATE ROLE sube_dashboard")
         for name in ["001_ctl_control_archivos.sql","002_de_sube_1raw.sql","003_de_sube_2cur.sql","005_de_sube_1raw_fuentes.sql","007_de_sube_2cur_fuentes.sql","009_de_sube_3ref.sql","011_de_sube_4con.sql","012_de_sube_datamart.sql"]:
             c.execute((ROOT/"sql"/name).read_text())
         lote_cal=uuid4()

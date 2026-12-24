@@ -46,6 +46,10 @@ def fact_select(tipo):
         return """SELECT fecha_transporte,id_servicio,cantidad,dato_preliminar,flag_revision,motivo_revision,fecha_proceso,id_lote,nro_fila,encode(sha256(convert_to(jsonb_build_array(cantidad,dato_preliminar,flag_revision,motivo_revision)::text,'UTF8')),'hex') hash_registro FROM tmp_cur_usos"""
     return """SELECT fecha_transporte,encode(sha256(convert_to(jsonb_build_array(amba,motivo_atsf,genero,tipo_transporte)::text,'UTF8')),'hex') id_segmento,cant_trj,dato_preliminar,flag_total_supera_modos,flag_modos_incompletos,fecha_proceso,id_lote,nro_fila,encode(sha256(convert_to(jsonb_build_array(cant_trj,dato_preliminar,flag_total_supera_modos,flag_modos_incompletos)::text,'UTF8')),'hex') hash_registro FROM tmp_cur_tarjetas"""
 
+CUR_COLS={
+ "usos":"fecha_transporte,nombre_empresa,linea,amba,tipo_transporte,jurisdiccion,provincia,municipio,cantidad,dato_preliminar,fecha_proceso,id_lote,nro_fila,id_servicio,flag_revision,motivo_revision",
+ "tarjetas":"fecha_transporte,amba,motivo_atsf,genero,tipo_transporte,cant_trj,dato_preliminar,fecha_proceso,id_lote,nro_fila,es_total,flag_total_supera_modos,flag_modos_incompletos,flag_genero_no_documentado",
+}
 FACT_COLS={
  "usos":"fecha_transporte,id_servicio,cantidad,dato_preliminar,flag_revision,motivo_revision,fecha_proceso,id_lote,nro_fila,hash_registro",
  "tarjetas":"fecha_transporte,id_segmento,cant_trj,dato_preliminar,flag_total_supera_modos,flag_modos_incompletos,fecha_proceso,id_lote,nro_fila,hash_registro",
@@ -90,6 +94,7 @@ def sql_batch(origen, actual, archivos, manifiestos):
         fechas=changes[t]|expired[t]
         if not fechas: continue
         cols=",".join(CAMPOS[t])
+        raw_cols=cols+",fecha_proceso,id_lote,nro_fila"
         # Optimistic guard: compare exact count+content of all previously observed days.
         wanted=[(str(d),count,h) for d,(count,h) in sorted(actual[t].items())]
         vals=json.dumps(wanted)
@@ -148,7 +153,7 @@ ON CONFLICT(id_segmento) DO NOTHING""")
         cond=f"fecha_transporte < DATE {lit(p['fecha_desde'])} OR fecha_transporte IN (SELECT fecha FROM tmp_cambio_{t})"
         rawcond=f"dia_transporte::date < DATE {lit(p['fecha_desde'])} OR dia_transporte::date IN (SELECT fecha FROM tmp_cambio_{t})"
         stmts += [f"DELETE FROM {fact} WHERE {cond}", f"DELETE FROM {cur} WHERE {cond}", f"DELETE FROM {raw} WHERE {rawcond}",
-          f"INSERT INTO {raw} SELECT * FROM tmp_raw_{t}",f"INSERT INTO {cur} SELECT * FROM tmp_cur_{t}",f"INSERT INTO {fact} ({FACT_COLS[t]}) SELECT {FACT_COLS[t]} FROM tmp_fct_{t}",
+          f"INSERT INTO {raw} ({raw_cols}) SELECT {raw_cols} FROM tmp_raw_{t}",f"INSERT INTO {cur} ({CUR_COLS[t]}) SELECT {CUR_COLS[t]} FROM tmp_cur_{t}",f"INSERT INTO {fact} ({FACT_COLS[t]}) SELECT {FACT_COLS[t]} FROM tmp_fct_{t}",
           assert_sql(f"NOT EXISTS (SELECT {FACT_COLS[t]} FROM tmp_fct_{t} EXCEPT SELECT {FACT_COLS[t]} FROM {fact})","Hechos delta no conciliados"),
           assert_sql(f"NOT EXISTS (SELECT 1 FROM {fact} WHERE fecha_transporte < DATE {lit(p['fecha_desde'])})","Persisten hechos vencidos"),
           assert_sql(f"(SELECT count(*) FROM {fact})=(SELECT count(*) FROM {cur}) AND (SELECT count(*) FROM {cur})=(SELECT count(*) FROM {raw})","Capas no conciliadas")]
