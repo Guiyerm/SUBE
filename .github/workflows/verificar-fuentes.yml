@@ -1,0 +1,30 @@
+name: Verificar fuentes SUBE
+on:
+  push:
+    branches: [desarrollo/automatizacion]
+    paths: ['.github/workflows/verificar-fuentes.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fuentes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Descargar fuentes oficiales sin credenciales
+        shell: bash
+        run: |
+          set -euo pipefail
+          year=$(TZ=America/Argentina/Buenos_Aires date +%Y)
+          curl --fail --location --retry 2 --retry-delay 10 --max-time 120 "https://archivos-datos.transporte.gob.ar/upload/Dat_Ab_Usos/dat-ab-usos-${year}.csv" -o /tmp/usos.csv
+          curl --fail --location --retry 2 --retry-delay 10 --max-time 120 "https://archivos-datos.transporte.gob.ar/upload/Dat_Ab_Usuarios/dat-ab-usuarios-${year}.csv" -o /tmp/tarjetas.csv
+          python - <<'PY'
+          import csv, hashlib, pathlib
+          for f in ("usos", "tarjetas"):
+              p = pathlib.Path("/tmp") / (f + ".csv")
+              with p.open(encoding="utf-8-sig", newline="") as h:
+                  rows = csv.reader(h)
+                  print(f, "columnas:", next(rows))
+                  print(f, "filas:", sum(1 for _ in rows))
+              print(f, "bytes:", p.stat().st_size, "sha256:", hashlib.sha256(p.read_bytes()).hexdigest())
+          PY
