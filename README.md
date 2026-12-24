@@ -2,7 +2,7 @@
 
 Proyecto de portfolio para analizar el uso del transporte público argentino con datos abiertos de la red SUBE. El objetivo es construir un pipeline reproducible con capas RAW, CUR, REF, CON y DM, controles de calidad, PostgreSQL y visualizaciones en Streamlit.
 
-**Estado al 24/12/2026 (desarrollo):** PRELANDING y 1RAW PostgreSQL verificadas con el CSV completo; 592.401 filas, 13 columnas TEXT comentadas. 2CUR, 3REF, 4CON y DM pendientes. Producción permanece intacta. [Guía de PRELANDING](docs/RAW.md) · [Guía de 1RAW y nomenclatura DESA/PROD](docs/1RAW.md).
+**Estado al 24/12/2026 (desarrollo):** PRELANDING, 1RAW y 2CUR verificadas con el CSV completo: 592.401 filas conciliadas, 84 casos marcados para revisión y 0 diferencias de cantidad/fecha por fila. 3REF, 4CON y DM pendientes. [Guía de 2CUR](docs/2CUR.md). Producción permanece intacta. [Guía de PRELANDING](docs/RAW.md) · [Guía de 1RAW y nomenclatura DESA/PROD](docs/1RAW.md).
 
 ## 1. Fuente y alcance
 
@@ -36,18 +36,18 @@ Proyecto de portfolio para analizar el uso del transporte público argentino con
 
 La suma total supera el límite de un entero de 32 bits. Utilizar BIGINT (y agregaciones seguras) para las cantidades. El archivo contiene 582.042 filas de colectivo, 5.767 de tren, 2.492 de subte y 2.100 de lanchas; los conteos son filas agregadas, no viajes.
 
-### Diccionario y tipos propuestos para CUR
+### Diccionario y tipos implementados para CUR
 
 | Campo original | Campo destino | Tipo | Regla basada en evidencia |
 |---|---|---|---|
 | DIA_TRANSPORTE | fecha_transporte | DATE | Fecha de negocio que informa el origen; ISO válida, no vacía. |
-| NOMBRE_EMPRESA | nombre_empresa | TEXT | Normalizar Unicode NFC, espacios (incl. no separables) y mayúsculas. Mantener valor original en RAW. |
-| LINEA | linea | TEXT | Conservar códigos alfanuméricos y ceros; normalizar espacios. |
+| NOMBRE_EMPRESA | nombre_empresa | VARCHAR(128) | Normalizar Unicode NFC, espacios (incl. no separables) y mayúsculas. Mantener valor original en RAW. |
+| LINEA | linea | VARCHAR(64) | Conservar códigos alfanuméricos y ceros; normalizar espacios. |
 | AMBA | amba | BOOLEAN | SI/NO. |
-| TIPO_TRANSPORTE | tipo_transporte | TEXT | COLECTIVO, TREN, SUBTE, LANCHAS observados. Nuevas categorías se revisan. |
-| JURISDICCION | jurisdiccion | TEXT nullable | NACIONAL, PROVINCIAL, MUNICIPAL, C.A.B.A; vacío en subte. |
-| PROVINCIA | provincia | TEXT nullable | JN indica jurisdicción nacional, no una provincia geográfica. |
-| MUNICIPIO | municipio | TEXT nullable | SD/SN son códigos del origen, no municipios reales. |
+| TIPO_TRANSPORTE | tipo_transporte | VARCHAR(16) | COLECTIVO, TREN, SUBTE, LANCHAS observados. Nuevas categorías se revisan. |
+| JURISDICCION | jurisdiccion | VARCHAR(16) nullable | NACIONAL, PROVINCIAL, MUNICIPAL, C.A.B.A; vacío en subte. |
+| PROVINCIA | provincia | VARCHAR(32) nullable | JN indica jurisdicción nacional, no una provincia geográfica. |
+| MUNICIPIO | municipio | VARCHAR(64) nullable | SD/SN son códigos del origen, no municipios reales. |
 | CANTIDAD | cantidad | BIGINT | Entero no vacío. Cero válido; negativos futuros se investigan por tratarse de una medida neta. |
 | DATO_PRELIMINAR | dato_preliminar | BOOLEAN | SI/NO; conservarlo para reconocer revisiones y advertir al usuario. |
 
@@ -56,7 +56,7 @@ Los campos jurisdicción, provincia y municipio tienen 2.492 blancos cada uno, e
 ### Fechas y trazabilidad de proceso
 
 - `fecha_transporte` (DATE): fecha de negocio de la fila, proveniente de `DIA_TRANSPORTE`. Integra la clave del hecho junto con `id_servicio`.
-- `fecha_proceso` (DATE): fecha de la ejecución que ingiere/procesa el registro, no forma parte de la clave de negocio. Se conserva también en el manifiesto del lote.
+- `fecha_proceso` (VARCHAR(8), YYYYMMDD en RAW/CUR): fecha de la ejecución que ingiere/procesa el registro, no forma parte de la clave de negocio. Se conserva también en el manifiesto del lote.
 - `ts_actualizacion` (TIMESTAMPTZ): instante de la última inserción o cambio efectivo del registro, almacenado en UTC.
 - `id_lote`: identificador que enlaza filas, resultado de controles y archivo RAW con su SHA-256. Un reproceso sin cambios en el contenido no duplica hechos.
 
@@ -69,7 +69,7 @@ Los campos jurisdicción, provincia y municipio tienen 2.492 blancos cada uno, e
 | día + empresa + línea + tipo | 42 |
 | día + empresa + línea + tipo + jurisdicción + provincia + municipio + AMBA | 0 |
 
-**Granularidad candidata:** una fila diaria por combinación completa de servicio. La firma del servicio se deriva de sus siete atributos sin cantidad ni estado preliminar; serializar valores de forma inequívoca, incluyendo los nulos. Revalidar unicidad en cada versión y detener las cargas ante conflictos; no eliminar registros arbitrariamente.
+**Granularidad candidata:** una fila diaria por combinación completa de servicio. La firma del servicio se deriva de sus siete atributos sin cantidad ni estado preliminar; serializar valores de forma inequívoca, incluyendo los nulos. Revalidar unicidad en cada versión; preservar y marcar conflictos en CUR antes de construir el hecho vigente en REF. No eliminar registros arbitrariamente.
 
 En diciembre hay 37.182 filas preliminares; otras 252 aparecen en meses anteriores (febrero, marzo, mayo, junio, septiembre y octubre). Por tanto, una carga basada solo en la última fecha perdería correcciones históricas.
 
@@ -95,7 +95,7 @@ flowchart LR
 |---|---|---|
 | PRELANDING | Neon Object Storage privado | Copia exacta del CSV; archivo por año y hash. Manifiesto con URL, tamaño, SHA-256, fecha de descarga y estado. |
 | 1RAW | PostgreSQL `de_sube_1raw` / `pr_sube_1raw` | `transporte_sube_usos`: los 10 campos originales TEXT y 3 campos técnicos TEXT. Sin casteos ni limpieza. |
-| 2CUR | Esquema propuesto `de_sube_2cur` / `pr_sube_2cur`; Parquet para almacenamiento auxiliar | `usos_diarios`: los 10 campos tipados, normalización, códigos especiales conservados. Rechazos con motivo y trazabilidad. |
+| 2CUR | PostgreSQL `de_sube_2cur` (DESA implementado), `pr_sube_2cur` futuro | `transporte_sube_usos`: los 10 campos tipados, 3 técnicos, id_servicio, flag_revision y motivo_revision. Validación previa, trazabilidad, preservación de casos dudosos. |
 | 3REF | Esquema propuesto `de_sube_3ref` / `pr_sube_3ref`; Parquet auxiliar | `dim_fecha`, `dim_servicio` (siete atributos de la clave), `fct_usos_diarios` (fecha, id_servicio, cantidad, dato_preliminar, hash de registro). |
 | 4CON | Esquema propuesto `de_sube_4con` / `pr_sube_4con` | `dim_fecha`, `dim_servicio`, `fct_usos_diarios` con claves primarias y foráneas. Clave del hecho: fecha + id_servicio. |
 | DM | Esquema propuesto `de_sube_datamart` / `pr_sube_datamart` | `usos_diarios_modo_amba`, `usos_mensuales_jurisdiccion`, `usos_mensuales_servicio`. Totales y proporción de usos preliminares. |
@@ -114,7 +114,7 @@ En PostgreSQL, cada tabla y cada columna de las capas de datos y `ctl` tendrá c
 1. Descargar con timeout y validar respuesta, encabezados, codificación, tamaño y contenido antes de aceptar un insumo. Un HTTP 503 no representa cero datos.
 2. Identificar cada versión por SHA-256. Reintentar no vuelve a cargar el mismo archivo.
 3. Comparar el archivo nuevo con particiones históricas mediante hashes/filas y totales; procesar días afectados, no solo los más recientes.
-4. Mantener RAW sin modificaciones. En CUR, registrar rechazos, blancos semánticos y normalizaciones; en REF detectar conflictos de clave, sin DISTINCT para ocultarlos.
+4. Mantener RAW sin modificaciones. En CUR, validar y detener lotes inválidos, conservar blancos semánticos y normalizaciones; en REF detectar conflictos de clave, sin DISTINCT para ocultarlos.
 5. Como referencia para **esta copia**, las 592.401 filas y 3.447.720.912 transacciones deben conciliarse entre capas (o explicar cualquier rechazo/diferencia), también por fecha, modo y AMBA.
 6. Validar integridad referencial, conteos, suma, cobertura de fechas y flags preliminares antes de publicar. Aplicar UPSERT SCD1 del hecho cuando cambie la cantidad o el estado. No asumir bajas si una descarga es parcial o falla.
 7. Refrescar DM únicamente tras una carga exitosa. GitHub Actions programará el proceso más adelante; Airflow local en Docker servirá para orquestación y práctica.
@@ -135,4 +135,4 @@ Python 3.12, Git, Docker Desktop con WSL2, DBeaver, Pandas, PyArrow, DuckDB (tra
 
 ## 5. Próximo paso
 
-[PRELANDING y 1RAW verificadas en desarrollo](docs/1RAW.md): confirmar ejecución conectada Python desde la notebook cuando estén configurados los secretos, acordar retención. Próximo: implementar 2CUR, con controles y conciliación contra 1RAW. Todavía no hay automatización activa ni datos publicados en producción.
+[PRELANDING y 1RAW verificadas en desarrollo](docs/1RAW.md): confirmar ejecución conectada Python desde la notebook cuando estén configurados los secretos, acordar retención. [2CUR implementada y conciliada](docs/2CUR.md). Próximo: incorporar nuevas fuentes de tarjetas y calendario por sus pipelines, definir resolución de revisiones y reglas de versión vigente en 3REF, y diseñar 4CON y DM. Todavía no hay automatización activa ni datos publicados en producción.
