@@ -1,6 +1,6 @@
 # Actualización diaria SUBE (DESA)
 
-**Estado 24/12/2026:** el tablero continúa mostrando el último lote conciliado (22/12).
+**Estado 25/12/2026:** primera actualización real completada, tablero con datos al 23/12 y fecha de ingesta 25/12. El proceso manual incremental y el replay idempotente están verificados.
 Desde el servidor cloud ambos CSV devuelven HTTP 503; la prueba desde GitHub Actions
 confirmó certificado HTTPS vencido en el servidor oficial. No se desactiva TLS.
 
@@ -104,3 +104,18 @@ SELECT fuente, rango_antiguedad, dias_fuente_con_novedades, modificaciones,
 FROM ctl.vw_sube_patron_correcciones
 ORDER BY fuente, rango_antiguedad;
 ```
+
+## Evidencia de la primera actualización real — 25/12/2026
+
+Los CSV remitidos por Guillermo se conservaron por SHA-256 en PRELANDING (gzip reversible, PUT y GET verificados), sin desactivar TLS ni modificar producción. La fuente oficial sigue fallando para la descarga programada. Comparé todas las huellas por fecha en DESA y ejecuté el generador versionado de carga incremental, sin cambios en el código.
+
+| Fuente | Filas anteriores | Filas CSV nuevas | Altas del 23/12 | Días históricos modificados | Vencimientos |
+|---|---:|---:|---:|---:|---:|
+| Usos | 592.401 | 594.056 | 1.655 | 0 | 0 |
+| Tarjetas | 84.120 | 84.350 | 230 | 0 | 0 |
+
+Cobertura común: 01/01/2026–23/12/2026 (357 fechas). Conteos RAW, CUR, REF y CON iguales por fuente; suma de usos 3.458.099.722 y suma de cantidad de tarjetas segmentadas 2.959.747.301 conciliadas con DM (no representan personas únicas). KPI del tablero público verificado: usos 3.458.099.722, 357 días, última ingesta 25/12/2026. Se conservó el alcance anual.
+
+Bitácora de carga `9e66e3b6-6523-4a0b-a784-b1d388b19a54`: estado OK; 678.406 filas de origen, 676.521 comparadas en RAW, 1.885 deltas, 0 vencidas; perfilado 3.360 ms, CPU local 3.359 ms, RSS pico 83.712 KiB, SQL 39.252 ms, tiempo de bitácora 48.233 ms; base de 648.495.104 a 651.091.968 bytes; objetos PRELANDING de 73.797.714 a 81.651.419 bytes. El refresco de agregados genera reescrituras físicas que no son modificaciones lógicas de hechos. Las dos filas de control de cambios registran exclusivamente las altas del 23/12.
+
+Reejecuté los mismos archivos: `0d3263c6-e8ea-4db4-b6aa-45e2c637726a`, estado SIN_CAMBIOS, 0 filas delta, 0 inserciones, actualizaciones o eliminaciones en capas. Primer día de evidencia para estudiar correcciones; no reducir aún la ventana anual.
