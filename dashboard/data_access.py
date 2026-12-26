@@ -8,9 +8,20 @@ import streamlit as st
 SCHEMA = "de_sube_datamart"
 QUERIES = {
     "cobertura": f"""
-        SELECT min(fecha_transporte) desde, max(fecha_transporte) hasta,
-               max(fecha_proceso_max) fecha_proceso
-        FROM {SCHEMA}.usos_diarios_modo_amba
+        WITH usos AS (
+            SELECT min(fecha_transporte) desde, max(fecha_transporte) hasta,
+                   max(fecha_proceso_max) fecha_proceso
+            FROM {SCHEMA}.usos_diarios_modo_amba
+        ), tarjetas AS (
+            SELECT min(fecha_transporte) desde, max(fecha_transporte) hasta,
+                   max(fecha_proceso_max) fecha_proceso
+            FROM {SCHEMA}.tarjetas_diarias_modo_amba
+        )
+        SELECT LEAST(usos.desde, tarjetas.desde) desde,
+               GREATEST(usos.hasta, tarjetas.hasta) hasta,
+               usos.hasta hasta_usos, usos.fecha_proceso fecha_proceso_usos,
+               tarjetas.hasta hasta_tarjetas, tarjetas.fecha_proceso fecha_proceso_tarjetas
+        FROM usos CROSS JOIN tarjetas
     """,
     "usos": f"""
         SELECT fecha_transporte,tipo_transporte,amba,tipo_dia_general,
