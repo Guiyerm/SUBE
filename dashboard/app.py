@@ -1,6 +1,5 @@
 """Dashboard público de datos abiertos SUBE. Ejecutar desde la raíz del repo."""
 from datetime import date
-from decimal import Decimal
 import altair as alt
 import pandas as pd
 import streamlit as st
@@ -10,7 +9,30 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from dashboard.data_access import query
 
-st.set_page_config(page_title="SUBE | Movilidad en datos", page_icon="🚌", layout="wide")
+st.set_page_config(page_title="SUBE | Movilidad en datos", page_icon="🚌", layout="wide", initial_sidebar_state="collapsed")
+
+# Diseño adaptable: contadores y filtros apilados en pantallas pequeñas; gráficos fluidos.
+st.markdown("""
+<style>
+.block-container {padding-top: 2.5rem; max-width: 1280px;}
+[data-testid="stMetric"] {
+  background: rgba(8,126,131,.065); border: 1px solid rgba(8,126,131,.18);
+  border-radius: 12px; padding: .8rem 1rem;
+}
+[data-testid="stMetricValue"] {font-size: clamp(1.15rem,2.8vw,2rem);}
+[data-testid="stMetricLabel"] {white-space: normal;}
+h1 {font-size: clamp(1.75rem, 4vw, 2.8rem) !important;}
+h2, h3 {letter-spacing: -.02em;}
+@media (max-width: 650px) {
+  .block-container {padding: 2.5rem .85rem 1.5rem !important;}
+  [data-testid="stHorizontalBlock"] {flex-wrap: wrap !important; gap:.65rem;}
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+    width:100% !important; flex: 1 1 100% !important; min-width: 0 !important;
+  }
+  [data-testid="stMetric"] {padding:.6rem .8rem;}
+}
+</style>
+""", unsafe_allow_html=True)
 
 MODOS = ["COLECTIVO", "TREN", "SUBTE", "LANCHAS"]
 PALETA = ["#087E83", "#1D4E89", "#E28C38", "#7D5CA6"]
@@ -30,6 +52,30 @@ def fmt(n, dec=0):
 def pct(num, den):
     return 100 * num / den if den else None
 
+def variacion_semanal(usos):
+    """Compara dos ventanas consecutivas de siete fechas observadas completas.
+    No inventa días sin datos ni convierte ausencias en cero.
+    """
+    diario = usos.groupby("fecha_transporte").cantidad_usos.sum().sort_index()
+    if len(diario) < 14:
+        return None
+    fin = diario.index[-1]
+    fechas = pd.date_range(fin - pd.Timedelta(days=13), fin, freq="D")
+    if not fechas.isin(diario.index).all():
+        return None
+    ventana = diario.reindex(fechas)
+    anterior = ventana.iloc[:7].sum()
+    return pct(ventana.iloc[7:].sum() - anterior, anterior)
+
+def fecha_publica(value):
+    return "Sin datos" if pd.isna(value) else pd.Timestamp(value).strftime("%d/%m/%Y")
+
+def fecha_ingesta(value):
+    if pd.isna(value):
+        return "Sin datos"
+    fecha = pd.to_datetime(str(value), format="%Y%m%d", errors="coerce")
+    return "Sin datos" if pd.isna(fecha) else fecha.strftime("%d/%m/%Y")
+
 def to_csv(frame):
     return frame.to_csv(index=False).encode("utf-8-sig")
 
@@ -42,7 +88,7 @@ def tipos(frame):
     return f
 
 def color_modo():
-    return alt.Color("tipo_transporte:N", title="Modo", scale=alt.Scale(domain=MODOS, range=PALETA))
+    return alt.Color("tipo_transporte:N", title="Modo", legend=alt.Legend(orient="bottom"), scale=alt.Scale(domain=MODOS, range=PALETA))
 
 def grafico_linea(frame, medida, titulo):
     serie = frame.groupby(["fecha_transporte","tipo_transporte"], as_index=False)[medida].sum()
@@ -72,13 +118,38 @@ def panorama(p):
     dias = usos.fecha_transporte.nunique()
     prelim = int(usos.cantidad_usos_preliminares.sum())
     c1,c2,c3,c4=st.columns(4)
+    semanal = variacion_semanal(usos)
+    diario = usos.groupby("fecha_transporte").cantidad_usos.sum()
+    por_modo = usos.groupby("tipo_transporte").cantidad_usos.sum()
+    lider = por_modo.idxmax()
+    pico = diario.idxmax()
     c1.metric("Usos publicados",fmt(total),help="Transacciones netas agregadas, no pasajeros únicos.")
-    c2.metric("Días observados",fmt(dias))
-    c3.metric("Media por día observado",fmt(total/dias))
+    c2.metric("Media diaria",fmt(total/dias),help=f"{dias} días con datos en la selección.")
+    c3.metric("Últimos 7 días vs. 7 previos",f"{fmt(semanal,1)}%" if semanal is not None else "—",
+              help="Variación de usos en dos ventanas consecutivas de siete fechas observadas. No se calcula si faltan días o el total previo es cero.")
     c4.metric("Usos preliminares",f"{fmt(pct(prelim,total),2)}%" if total else "—")
-    aviso_calidad(usos)
+    st.caption(f"Período seleccionado: {dias} días observados. Pico: {fecha_publica(pico)} ({fmt(int(diario.max()))} usos).")
+    if total:
+        st.markdown(f"**{lider.title()}** concentra el **{fmt(pct(int(por_modo.max()),total),1)}%** de la demanda publicada en esta selección.")
+    with st.expander("Alcance y calidad de los datos"):
+        aviso_calidad(usos)
+        st.caption("La variación semanal es descriptiva de los datos publicados; no mide una causa.")
     st.subheader("Evolución diaria")
     grafico_linea(usos,"cantidad_usos","Usos")
+    st.subheader("Intensidad mensual de la demanda")
+    mensual = diario.rename("usos").reset_index()
+    mensual["mes"] = mensual.fecha_transporte.dt.to_period("M").dt.to_timestamp()
+    mensual = mensual.groupby("mes",as_index=False).agg(usos=("usos","sum"),dias=("fecha_transporte","nunique"))
+    mensual["media"] = mensual.usos / mensual.dias
+    mensual["Cobertura"] = mensual.apply(lambda r: "Mes completo" if r.dias == r.mes.days_in_month else "Mes parcial", axis=1)
+    st.altair_chart(alt.Chart(mensual).mark_bar(cornerRadiusTopLeft=5,cornerRadiusTopRight=5).encode(
+        x=alt.X("mes:T", title="Mes", axis=alt.Axis(format="%m/%Y", labelAngle=0)),
+        y=alt.Y("media:Q", title="Usos por día observado", axis=alt.Axis(format="~s")),
+        color=alt.Color("Cobertura:N", scale=alt.Scale(domain=["Mes completo","Mes parcial"],range=["#087E83","#E28C38"]),legend=alt.Legend(orient="bottom")),
+        tooltip=[alt.Tooltip("mes:T",title="Mes",format="%m/%Y"),alt.Tooltip("media:Q",title="Media diaria",format=",.0f"),
+                 alt.Tooltip("dias:Q",title="Días observados"),alt.Tooltip("usos:Q",title="Usos publicados",format=","),"Cobertura:N"]
+    ).properties(height=235),width="stretch")
+    st.caption("Compara usos por día observado, no sumas de meses de distinta duración. Los meses parciales están diferenciados.")
     c1,c2=st.columns(2)
     with c1:
         st.subheader("Distribución por medio y región")
@@ -128,9 +199,9 @@ def territorio(p, desde, hasta):
     st.subheader("Ranking de servicios")
     if not ranking.empty:
         top=ranking.head(15).copy()
-        top["Servicio"]=top["linea"]+" · "+top["nombre_empresa"]+" · "+top["id_servicio"].str[:6]
+        top["Servicio"]=top["linea"]+" · "+top["nombre_empresa"].str.slice(0,24)+" · "+top["id_servicio"].str[:6]
         st.altair_chart(alt.Chart(top).mark_bar(color="#087E83",cornerRadiusEnd=3).encode(
-            y=alt.Y("Servicio:N",title=None,sort="-x",axis=alt.Axis(labelLimit=325)),
+            y=alt.Y("Servicio:N",title=None,sort="-x",axis=alt.Axis(labelLimit=175)),
             x=alt.X("cantidad_usos:Q",title="Usos",axis=alt.Axis(format="~s")),
             tooltip=["linea","nombre_empresa","tipo_transporte","jurisdiccion",alt.Tooltip("cantidad_usos:Q",format=",")]
         ).properties(height=420),width="stretch")
@@ -157,10 +228,12 @@ def tarjetas(p):
         return
     total=tarjetas.loc[tarjetas.es_total].copy()
     medios=tarjetas.loc[~tarjetas.es_total].copy()
-    st.warning("Tarjetas-día segmentadas: no son personas ni tarjetas únicas del período. Una tarjeta puede usar más de un medio; no sumar TOTAL con modos. No calculamos usos por tarjeta hasta validar la metodología.")
+    st.caption("Tarjetas-día segmentadas: no son personas ni tarjetas únicas del período. Una tarjeta puede usar más de un medio; no sumar TOTAL con modos. No calculamos usos por tarjeta hasta validar la metodología.")
     c1,c2,c3=st.columns(3)
     c1.metric("TOTAL publicado (todos los modos)",fmt(int(total.tarjetas_dia_segmentadas.sum())),help="Por fecha y AMBA seleccionados; independiente del filtro de modo.")
-    c2.metric("Segmentos TOTAL en revisión",fmt(int(total.segmentos_total_supera_modos.sum())),help="Cantidad de filas; TOTAL superior a la suma por medios.")
+    tot_reg = total.groupby("amba").tarjetas_dia_segmentadas.sum()
+    amba_total = tot_reg.get(True,0)
+    c2.metric("Participación AMBA (TOTAL)",f"{fmt(pct(amba_total,total.tarjetas_dia_segmentadas.sum()),1)}%" if total.tarjetas_dia_segmentadas.sum() else "—",help="Proporción de tarjetas-día del TOTAL publicado en AMBA. Para una región filtrada, refleja la selección.")
     c3.metric("Grupos con ambas fuentes",fmt(int((cruce.estado_cobertura=="AMBAS").sum())))
     st.subheader("Tarjetas-día por medio seleccionado")
     if not medios.empty:
@@ -176,6 +249,7 @@ def tarjetas(p):
         resumen=cruce.groupby("estado_cobertura",as_index=False).size().rename(columns={"estado_cobertura":"Estado","size":"Grupos"})
         st.dataframe(resumen,hide_index=True,width="stretch")
         st.caption("Coincidencia por fecha, modo y AMBA, sin mezclar las granularidades. Si una fuente no informa una fila, la ausencia se mantiene como nulo, incluso si la otra informa cero.")
+        st.caption(f"Segmentos TOTAL en revisión: {fmt(int(total.segmentos_total_supera_modos.sum()))}.")
     st.download_button("Descargar tarjetas-día (CSV, TOTAL separado por es_total)",to_csv(tarjetas),"sube_tarjetas.csv","text/csv")
 
 def fuente_y_calidad(p):
@@ -200,28 +274,38 @@ def fuente_y_calidad(p):
 - [Fuente oficial de usos SUBE](https://datos.transporte.gob.ar/dataset/sube-cantidad-de-transacciones-usos-por-fecha)
 - [Datos de usuarios SUBE](https://datos.transporte.gob.ar/dataset/7ecd466b-5c6d-443a-9b99-f245f9d9c654)
 - [Calendario oficial](https://www.argentina.gob.ar/feriados)
-- [Repositorio y controles](https://github.com/Guiyerm/SUBE/tree/desarrollo/con)
+- [Repositorio y controles](https://github.com/Guiyerm/SUBE/tree/desarrollo/automatizacion)
 """)
     st.caption("Proyecto de portfolio de Guillermo Pintos. Datos abiertos; no representa a SUBE ni a una entidad bancaria.")
 
 def main():
-    st.markdown("### 🚌 SUBE · MOVILIDAD EN DATOS")
+    st.markdown("#### 🚌 SUBE · MOVILIDAD EN DATOS")
     st.title("Transporte público argentino")
-    st.caption("Observatorio de demanda | Datos abiertos · Ingeniería de datos · Ambiente de desarrollo")
+    st.caption("Observatorio de demanda · Guillermo Pintos · Datos abiertos")
     try:
         info=query("cobertura")
         if info.empty or pd.isna(info.iloc[0].desde) or pd.isna(info.iloc[0].hasta):
             st.info("El Data Mart todavía no tiene datos publicados.")
             return
-        desde=pd.Timestamp(info.iloc[0].desde).date()
-        hasta=pd.Timestamp(info.iloc[0].hasta).date()
-        fp=str(info.iloc[0].fecha_proceso)
-        st.caption(f"Cobertura: {desde:%d/%m/%Y} al {hasta:%d/%m/%Y} · Última ingesta: {fp[6:8]}/{fp[4:6]}/{fp[:4]} · Actualización de caché cada 15 minutos")
-        pagina=st.sidebar.radio("Explorar",["Panorama","Territorio y servicios","Tarjetas y cobertura","Calidad y fuentes"])
-        st.sidebar.header("Filtros")
-        modos=st.sidebar.multiselect("Medio de transporte",MODOS,default=MODOS)
-        region=st.sidebar.selectbox("Región",["Todas","AMBA","Resto del país"])
-        regiones=[True,False] if region=="Todas" else [region=="AMBA"]
+        estado=info.iloc[0]
+        desde=pd.Timestamp(estado.desde).date()
+        hasta=pd.Timestamp(estado.hasta).date()
+        c1,c2=st.columns(2)
+        with c1:
+            st.markdown(f"**Datos de usos hasta {fecha_publica(estado.hasta_usos)}**")
+            st.caption(f"Última ingesta con datos vigentes: {fecha_ingesta(estado.fecha_proceso_usos)}")
+        with c2:
+            st.markdown(f"**Datos de tarjetas hasta {fecha_publica(estado.hasta_tarjetas)}**")
+            st.caption(f"Última ingesta con datos vigentes: {fecha_ingesta(estado.fecha_proceso_tarjetas)}")
+        st.caption("Fuentes oficiales con actualización diaria; el tablero consulta la última carga disponible (caché: 15 min).")
+        pagina=st.selectbox("Explorar el observatorio",["Panorama","Territorio y servicios","Tarjetas y cobertura","Calidad y fuentes"])
+        with st.expander("Filtros de análisis",expanded=True):
+            c1,c2=st.columns(2)
+            modos=c1.multiselect("Medio de transporte",MODOS,default=MODOS)
+            region=c2.selectbox("Región",["Todas","AMBA","Resto del país"])
+            regiones=[True,False] if region=="Todas" else [region=="AMBA"]
+            if pagina!="Territorio y servicios":
+                rango=st.date_input("Fecha de transporte",value=(desde,hasta),min_value=desde,max_value=hasta)
         if not modos:
             st.info("Seleccioná al menos un modo de transporte.")
             return
@@ -229,7 +313,6 @@ def main():
         if pagina=="Territorio y servicios":
             territorio(p,desde,hasta)
         else:
-            rango=st.sidebar.date_input("Fecha de transporte",value=(desde,hasta),min_value=desde,max_value=hasta)
             if not isinstance(rango,tuple) or len(rango)!=2:
                 st.info("Elegí fecha inicial y final.")
                 return
@@ -237,8 +320,8 @@ def main():
             if pagina=="Panorama": panorama(p)
             elif pagina=="Tarjetas y cobertura": tarjetas(p)
             else: fuente_y_calidad(p)
-        st.sidebar.divider()
-        st.sidebar.caption("Datos abiertos · 2026 · No sumar transacciones con cantidad de tarjetas.")
+        st.divider()
+        st.caption("Fuente: datos abiertos de la Secretaría de Transporte. Usos no equivalen a pasajeros únicos.")
     except Exception:
         # No mostrar errores que puedan contener credenciales o datos de infraestructura.
         st.error("No se pudo consultar el Data Mart. Revisá la conexión configurada o intentá nuevamente en unos minutos.")
