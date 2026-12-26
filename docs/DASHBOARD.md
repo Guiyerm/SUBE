@@ -49,3 +49,13 @@ Pruebas ejecutadas 24/12/2026: 4 passed, con datos de prueba y acceso simulado. 
 - Rankings mensuales usan meses completos disponibles; último mes puede estar truncado por cobertura de la fuente.
 - Tarjetas-día segmentadas: TOTAL y modos se visualizan de forma separada; TOTAL no se suma con los modos; no son personas ni únicas anuales. Cobertura compara agregados independientes por fecha, transporte y AMBA, no calcula una tasa sin validar la metodología.
 - Incidencias y registros preliminares se muestran sin corregir ni ocultar cifras.
+
+
+## Mejora de presentación y controles — 25/12/2026
+
+- Navegación y filtros visibles dentro de la página, sin depender de la barra lateral en celular. Columnas de indicadores y controles se apilan para pantallas de hasta 650 px; gráficas ocupan el ancho disponible.
+- Cobertura e ingesta consultadas **por cada fuente**. No confundir fecha de negocio con el máximo fecha_proceso de registros vigentes, ni con un refresco de caché. La descarga de origen aún depende del archivo oficial recibido manualmente si el HTTPS falla.
+- KPI de variación de los últimos 7 días observados frente a los 7 anteriores: solo se calcula si las 14 fechas consecutivas tienen observaciones y el denominador es positivo. No imputa faltantes.
+- Gráfico de intensidad mensual: total sobre fechas observadas; meses parciales diferenciados. Pico diario, medio predominante y participación AMBA de tarjetas TOTAL agregadas, sin mezclar niveles.
+- Se preservan accesos de solo lectura, transacciones READ ONLY, consultas parametrizadas, caché de 15 minutos y controles públicos de calidad.
+- Cinco pruebas AppTest ejecutadas localmente con dependencias fijadas: 5/5 correctas (navegación y filtros, páginas, fechas por fuente, semanas completas/faltantes, error sin exponer credenciales). SQL de cobertura validado con rol lector real: hasta 23/12/2026 e ingesta 25/12 de usos y tarjetas.
