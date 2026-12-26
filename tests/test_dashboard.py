@@ -10,7 +10,7 @@ D1,D2=date(2026,1,1),date(2026,1,2)
 
 def mock_query(name,params=None):
     if name=="cobertura":
-        return pd.DataFrame([dict(desde=D1,hasta=D2,fecha_proceso="20261224")])
+        return pd.DataFrame([dict(desde=D1,hasta=D2,hasta_usos=D2,fecha_proceso_usos="20261224",hasta_tarjetas=D1,fecha_proceso_tarjetas="20261223")])
     p=params
     modes=p["modos"]
     regions=p["regiones"]
@@ -44,16 +44,22 @@ def test_panorama_y_filtros():
         at=AppTest.from_file(str(APP)).run()
         verify(at)
         assert at.metric[0].value=="120"
-        at.sidebar.selectbox[0].select("AMBA").run()
+        assert at.metric[2].value=="—"
+        assert any("Datos de usos hasta 02/01/2026" in x.value for x in at.markdown)
+        assert any("Datos de tarjetas hasta 01/01/2026" in x.value for x in at.markdown)
+        assert any("24/12/2026" in x.value for x in at.caption)
+        assert any("23/12/2026" in x.value for x in at.caption)
+        assert any("Intensidad mensual" in x.value for x in at.subheader)
+        at.selectbox[1].select("AMBA").run()
         verify(at)
         assert at.metric[0].value=="60"
-        at.sidebar.multiselect[0].set_value(["COLECTIVO"]).run()
+        at.multiselect[0].set_value(["COLECTIVO"]).run()
         verify(at)
         assert at.metric[0].value=="30"
-        at.sidebar.date_input[0].set_value((D2,D2)).run()
+        at.date_input[0].set_value((D2,D2)).run()
         verify(at)
         assert at.metric[0].value=="20"
-        at.sidebar.multiselect[0].set_value([]).run()
+        at.multiselect[0].set_value([]).run()
         verify(at)
         assert at.info
 
@@ -61,13 +67,13 @@ def test_paginas():
     with patch("dashboard.data_access.query",side_effect=mock_query):
         at=AppTest.from_file(str(APP)).run()
         for pagina in ["Territorio y servicios","Tarjetas y cobertura","Calidad y fuentes"]:
-            at.sidebar.radio[0].set_value(pagina).run()
+            at.selectbox[0].select(pagina).run()
             verify(at)
             assert at.subheader
-        at.sidebar.radio[0].set_value("Tarjetas y cobertura").run()
+        at.selectbox[0].select("Tarjetas y cobertura").run()
         verify(at)
         assert at.metric[0].value=="28"
-        at.sidebar.multiselect[0].set_value(["COLECTIVO"]).run()
+        at.multiselect[0].set_value(["COLECTIVO"]).run()
         verify(at)
         assert at.metric[0].value=="28", "TOTAL no debe depender del filtro de modo"
 
@@ -83,3 +89,27 @@ def test_fallo_conexion_no_expone_secretos():
         assert not at.exception
         assert at.error
         assert "NO_DEBE_MOSTRARSE" not in at.error[0].value
+
+def test_variacion_calendario_y_mes_parcial():
+    """Compara semanas completas y no inventa observaciones faltantes."""
+    def mock_full(name,params=None):
+        if name=="cobertura":
+            return pd.DataFrame([dict(desde=D1,hasta=date(2026,1,14),hasta_usos=date(2026,1,14),fecha_proceso_usos="20261224",hasta_tarjetas=D1,fecha_proceso_tarjetas="20261223")])
+        if name=="usos":
+            return pd.DataFrame([dict(fecha_transporte=d.date(),tipo_transporte="COLECTIVO",amba=True,tipo_dia_general="DIA_SEMANA",cantidad_usos=10 if d.day<=7 else 20,cantidad_usos_preliminares=0,cantidad_usos_revision=0) for d in pd.date_range(D1,date(2026,1,14))])
+        if name=="variacion":
+            return pd.DataFrame()
+        raise AssertionError(name)
+    with patch("dashboard.data_access.query",side_effect=mock_full):
+        at=AppTest.from_file(str(APP)).run()
+        verify(at)
+        assert at.metric[2].value=="100,0%"
+    def mock_gap(name,params=None):
+        result=mock_full(name,params)
+        if name=="usos":
+            result=result[result.fecha_transporte != date(2026,1,4)]
+        return result
+    with patch("dashboard.data_access.query",side_effect=mock_gap):
+        at=AppTest.from_file(str(APP)).run()
+        verify(at)
+        assert at.metric[2].value=="—"
