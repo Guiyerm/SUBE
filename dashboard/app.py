@@ -90,11 +90,24 @@ def tipos(frame):
 def color_modo():
     return alt.Color("tipo_transporte:N", title="Modo", legend=alt.Legend(orient="bottom"), scale=alt.Scale(domain=MODOS, range=PALETA))
 
+def eje_cantidad(frame, medida, titulo):
+    """Unidades explícitas en español; datos y tooltips conservan su valor original."""
+    maximo = frame[medida].abs().max()
+    if pd.notna(maximo) and maximo >= 1_000_000:
+        factor, unidad = 1_000_000, " (millones)"
+    elif pd.notna(maximo) and maximo >= 1_000:
+        factor, unidad = 1_000, " (miles)"
+    else:
+        factor, unidad = 1, ""
+    # Vega formatea solo el rótulo del eje, no modifica las medidas originales.
+    return dict(title=titulo+unidad,
+                axis=alt.Axis(labelExpr=f"replace(format(datum.value / {factor}, '.2~f'), '.', ',')"))
+
 def grafico_linea(frame, medida, titulo):
     serie = frame.groupby(["fecha_transporte","tipo_transporte"], as_index=False)[medida].sum()
     chart = alt.Chart(serie).mark_line(point=False, strokeWidth=2).encode(
         x=alt.X("fecha_transporte:T",title="Fecha",axis=alt.Axis(format="%d/%m")),
-        y=alt.Y(f"{medida}:Q",title=titulo,axis=alt.Axis(format="~s")),
+        y=alt.Y(f"{medida}:Q",**eje_cantidad(serie,medida,titulo)),
         color=color_modo(),
         tooltip=[alt.Tooltip("fecha_transporte:T",title="Fecha",format="%d/%m/%Y"),
                  alt.Tooltip("tipo_transporte:N",title="Modo"),alt.Tooltip(f"{medida}:Q",title=titulo,format=",")]
@@ -144,7 +157,7 @@ def panorama(p):
     mensual["Cobertura"] = mensual.apply(lambda r: "Mes completo" if r.dias == r.mes.days_in_month else "Mes parcial", axis=1)
     st.altair_chart(alt.Chart(mensual).mark_bar(cornerRadiusTopLeft=5,cornerRadiusTopRight=5).encode(
         x=alt.X("mes:T", title="Mes", axis=alt.Axis(format="%m/%Y", labelAngle=0)),
-        y=alt.Y("media:Q", title="Usos por día observado", axis=alt.Axis(format="~s")),
+        y=alt.Y("media:Q",**eje_cantidad(mensual,"media","Usos por día observado")),
         color=alt.Color("Cobertura:N", scale=alt.Scale(domain=["Mes completo","Mes parcial"],range=["#087E83","#E28C38"]),legend=alt.Legend(orient="bottom")),
         tooltip=[alt.Tooltip("mes:T",title="Mes",format="%m/%Y"),alt.Tooltip("media:Q",title="Media diaria",format=",.0f"),
                  alt.Tooltip("dias:Q",title="Días observados"),alt.Tooltip("usos:Q",title="Usos publicados",format=","),"Cobertura:N"]
@@ -156,7 +169,7 @@ def panorama(p):
         g=tipos(usos).groupby(["tipo_transporte","Región"],as_index=False).cantidad_usos.sum()
         chart=alt.Chart(g).mark_bar(cornerRadiusTopLeft=4,cornerRadiusTopRight=4).encode(
             x=alt.X("tipo_transporte:N",title=None,sort=MODOS),
-            y=alt.Y("cantidad_usos:Q",title="Usos",axis=alt.Axis(format="~s")),
+            y=alt.Y("cantidad_usos:Q",**eje_cantidad(g,"cantidad_usos","Usos")),
             color=alt.Color("Región:N",scale=alt.Scale(domain=["AMBA","Resto del país"],range=["#087E83","#E28C38"])),
             tooltip=["tipo_transporte","Región",alt.Tooltip("cantidad_usos:Q",format=",")]
         ).properties(height=280)
@@ -168,7 +181,7 @@ def panorama(p):
         g["Tipo de día"]=g.tipo_dia_general.map(DIAS)
         st.altair_chart(alt.Chart(g).mark_bar(color="#1D4E89",cornerRadiusEnd=4).encode(
             y=alt.Y("Tipo de día:N",title=None,sort="-x"),
-            x=alt.X("media:Q",title="Usos por día observado",axis=alt.Axis(format="~s")),
+            x=alt.X("media:Q",**eje_cantidad(g,"media","Usos por día observado")),
             tooltip=["Tipo de día","dias",alt.Tooltip("media:Q",format=",.0f")]
         ).properties(height=280),width="stretch")
         st.caption("Asociación descriptiva; no mide causalidad. Feriado, turismo y no laborable tienen prioridad sobre fin de semana.")
@@ -202,7 +215,7 @@ def territorio(p, desde, hasta):
         top["Servicio"]=top["linea"]+" · "+top["nombre_empresa"].str.slice(0,24)+" · "+top["id_servicio"].str[:6]
         st.altair_chart(alt.Chart(top).mark_bar(color="#087E83",cornerRadiusEnd=3).encode(
             y=alt.Y("Servicio:N",title=None,sort="-x",axis=alt.Axis(labelLimit=175)),
-            x=alt.X("cantidad_usos:Q",title="Usos",axis=alt.Axis(format="~s")),
+            x=alt.X("cantidad_usos:Q",**eje_cantidad(top,"cantidad_usos","Usos")),
             tooltip=["linea","nombre_empresa","tipo_transporte","jurisdiccion",alt.Tooltip("cantidad_usos:Q",format=",")]
         ).properties(height=420),width="stretch")
         st.caption("Top 15 visual; descarga disponible para los 50 servicios principales. Cada servicio conserva los siete atributos de identidad.")
@@ -214,7 +227,7 @@ def territorio(p, desde, hasta):
     g=geo.groupby("Provincia",as_index=False).cantidad_usos.sum()
     st.altair_chart(alt.Chart(g).mark_bar(color="#1D4E89",cornerRadiusEnd=4).encode(
         y=alt.Y("Provincia:N",title=None,sort="-x",axis=alt.Axis(labelLimit=220)),
-        x=alt.X("cantidad_usos:Q",title="Usos",axis=alt.Axis(format="~s")),
+        x=alt.X("cantidad_usos:Q",**eje_cantidad(g,"cantidad_usos","Usos")),
         tooltip=["Provincia",alt.Tooltip("cantidad_usos:Q",format=",")]
     ).properties(height=max(300,len(g)*23)),width="stretch")
     st.caption("Provincia de servicio declarada por el origen. JN y datos sin provincia se presentan como desconocidos, no se imputan por AMBA.")
@@ -243,7 +256,7 @@ def tarjetas(p):
     if not total.empty:
         total["fecha_transporte"]=pd.to_datetime(total.fecha_transporte)
         g=tipos(total).groupby(["fecha_transporte","Región"],as_index=False).tarjetas_dia_segmentadas.sum()
-        st.altair_chart(alt.Chart(g).mark_line(strokeWidth=2).encode(x=alt.X("fecha_transporte:T",title="Fecha"),y=alt.Y("tarjetas_dia_segmentadas:Q",title="TOTAL segmentado",axis=alt.Axis(format="~s")),color="Región:N",tooltip=["fecha_transporte","Región",alt.Tooltip("tarjetas_dia_segmentadas:Q",format=",")]).properties(height=260).interactive(),width="stretch")
+        st.altair_chart(alt.Chart(g).mark_line(strokeWidth=2).encode(x=alt.X("fecha_transporte:T",title="Fecha"),y=alt.Y("tarjetas_dia_segmentadas:Q",**eje_cantidad(g,"tarjetas_dia_segmentadas","TOTAL segmentado")),color="Región:N",tooltip=["fecha_transporte","Región",alt.Tooltip("tarjetas_dia_segmentadas:Q",format=",")]).properties(height=260).interactive(),width="stretch")
     st.subheader("Cobertura de las dos fuentes")
     if not cruce.empty:
         resumen=cruce.groupby("estado_cobertura",as_index=False).size().rename(columns={"estado_cobertura":"Estado","size":"Grupos"})
@@ -292,12 +305,10 @@ def main():
         hasta=pd.Timestamp(estado.hasta).date()
         c1,c2=st.columns(2)
         with c1:
-            st.markdown(f"**Datos de usos hasta {fecha_publica(estado.hasta_usos)}**")
-            st.caption(f"Última ingesta con datos vigentes: {fecha_ingesta(estado.fecha_proceso_usos)}")
+            st.markdown(f"**Usos hasta {fecha_publica(estado.hasta_usos)}** · ingesta {fecha_ingesta(estado.fecha_proceso_usos)}")
         with c2:
-            st.markdown(f"**Datos de tarjetas hasta {fecha_publica(estado.hasta_tarjetas)}**")
-            st.caption(f"Última ingesta con datos vigentes: {fecha_ingesta(estado.fecha_proceso_tarjetas)}")
-        st.caption("Fuentes oficiales con actualización diaria; el tablero consulta la última carga disponible (caché: 15 min).")
+            st.markdown(f"**Tarjetas hasta {fecha_publica(estado.hasta_tarjetas)}** · ingesta {fecha_ingesta(estado.fecha_proceso_tarjetas)}")
+        st.caption("Datos oficiales diarios · Última carga vigente por fuente · Caché de 15 min.")
         pagina=st.selectbox("Explorar el observatorio",["Panorama","Territorio y servicios","Tarjetas y cobertura","Calidad y fuentes"])
         with st.expander("Filtros de análisis",expanded=True):
             c1,c2=st.columns(2)
