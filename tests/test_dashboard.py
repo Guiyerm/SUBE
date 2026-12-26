@@ -45,10 +45,8 @@ def test_panorama_y_filtros():
         verify(at)
         assert at.metric[0].value=="120"
         assert at.metric[2].value=="—"
-        assert any("Datos de usos hasta 02/01/2026" in x.value for x in at.markdown)
-        assert any("Datos de tarjetas hasta 01/01/2026" in x.value for x in at.markdown)
-        assert any("24/12/2026" in x.value for x in at.caption)
-        assert any("23/12/2026" in x.value for x in at.caption)
+        assert any("Usos hasta 02/01/2026" in x.value and "24/12/2026" in x.value for x in at.markdown)
+        assert any("Tarjetas hasta 01/01/2026" in x.value and "23/12/2026" in x.value for x in at.markdown)
         assert any("Intensidad mensual" in x.value for x in at.subheader)
         at.selectbox[1].select("AMBA").run()
         verify(at)
@@ -113,3 +111,24 @@ def test_variacion_calendario_y_mes_parcial():
         at=AppTest.from_file(str(APP)).run()
         verify(at)
         assert at.metric[2].value=="—"
+
+def test_ejes_unidades_sin_reescalar_datos():
+    import json
+    def mock_millones(name,params=None):
+        result=mock_query(name,params)
+        if name=="usos":
+            result["cantidad_usos"] *= 1_000_000
+        return result
+    with patch("dashboard.data_access.query",side_effect=mock_millones):
+        at=AppTest.from_file(str(APP)).run()
+        verify(at)
+        assert at.metric[0].value=="120.000.000"
+        specs=[json.loads(e.proto.spec) for e in at if e.type=="vega_lite_chart"]
+        assert len(specs)==4
+        for spec in specs:
+            enc=spec["encoding"]
+            eje=next(e for e in (enc.get("x",{}),enc.get("y",{})) if e.get("type")=="quantitative")
+            assert "(millones)" in eje["title"]
+            assert "/ 1000000" in eje["axis"]["labelExpr"]
+            # Los tooltips continúan leyendo cantidades originales, no el rótulo del eje.
+            assert any(x.get("field")==eje["field"] for x in enc["tooltip"])
